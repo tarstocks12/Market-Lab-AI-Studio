@@ -22,6 +22,7 @@ import {
   getSwingTradesFor,
 } from "./src/swing.ts";
 import { buildResearchReport } from "./src/research.ts";
+import { getLayaSmartMoneySnapshot } from "./src/laya.ts";
 import { STOCK_LIST } from "./src/universe.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -51,6 +52,16 @@ app.get("/api/sm/live", async (req, res) => {
     res.json(getSmartMoneySnapshot(includePaths));
   } catch (e: any) {
     res.status(500).json({ error: e?.message || "live feed error" });
+  }
+});
+
+app.get("/api/laya/sm/live", async (req, res) => {
+  try {
+    await ensureBooted();
+    const includePaths = String(req.query.paths ?? "1") !== "0";
+    res.json(getLayaSmartMoneySnapshot(includePaths));
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message || "laya live feed error" });
   }
 });
 

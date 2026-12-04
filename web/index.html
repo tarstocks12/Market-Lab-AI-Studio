@@ -14,14 +14,31 @@
 html,body{margin:0;background:#edf0f3}
 .section{display:block}
 .divider{height:1px;background:#d9dee6;margin:8px 22px 6px}
-#disc{position:sticky;top:0;z-index:50;background:#fff7e0;border-bottom:1px solid #f1d58a;color:#6b4e00;font:12px Inter,system-ui,sans-serif;padding:7px 22px;text-align:center}
+#disc{position:sticky;top:0;z-index:60;background:#fff7e0;border-bottom:1px solid #f1d58a;color:#6b4e00;font:12px Inter,system-ui,sans-serif;padding:7px 22px;text-align:center}
+#pagenav{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#ffffff;border-bottom:1px solid #d9dee6;padding:8px 22px;font-family:Inter,system-ui,sans-serif}
+#pagenav .tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#pagenav .tab{display:inline-flex;align-items:center;gap:7px;padding:6px 14px;border-radius:6px;border:1px solid #d9dee6;background:#f7f9fc;color:#475569;text-decoration:none;font:700 12.5px Inter,system-ui,sans-serif;letter-spacing:.2px;transition:all .15s}
+#pagenav .tab:hover{border-color:#94a3b8;color:#141a26;background:#fff}
+#pagenav .tab.active{background:#141a26;border-color:#141a26;color:#ffffff}
+#pagenav .tab.laya.active{background:#2537a8;border-color:#2537a8;color:#ffffff}
+#pagenav .tab .badge{font:700 9.5px "JetBrains Mono",monospace;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.16);letter-spacing:.4px}
+#pagenav .tab:not(.active) .badge{background:#e2e8f0;color:#334155}
+#pagenav .meta{font:500 11px "JetBrains Mono",monospace;color:#6b7385}
 #boot{font:13px Inter,system-ui,sans-serif;color:#6b7487;padding:40px;text-align:center}
+@media (max-width:760px){#pagenav{flex-direction:column;align-items:flex-start;padding:8px 14px}#pagenav .meta{font-size:10px}}
 </style>
 </head>
 <body>
 <!-- Each part keeps its own styles and code inside its own shadow root, so the two never clash
      and more parts can be added below the same way. -->
 <div id="disc"><b>Educational software · not investment advice.</b> Everything on this page is computed on your own computer from public data. Patterns and backtests are not recommendations. You are responsible for your own trades.</div>
+<nav id="pagenav" aria-label="Dashboard Pages">
+  <div class="tabs">
+    <a class="tab" id="tab-primary" href="/">Smart Money <span class="badge">PRIMARY</span></a>
+    <a class="tab laya" id="tab-laya" href="/laya">Laya Intel | Smart Money <span class="badge">RLCD INTEL</span></a>
+  </div>
+  <div class="meta" id="nav-meta">NSE F&amp;O · Primary Displacement Engine</div>
+</nav>
 <div id="boot">Loading the dashboard…</div>
 <div class="section" id="smart-host"></div>
 <div class="divider"></div>
@@ -29,7 +46,15 @@ html,body{margin:0;background:#edf0f3}
 <div class="divider"></div>
 <div class="section" id="lab-host"></div>
 <script>
-async function mount(hostId, url) {
+const IS_LAYA = location.pathname.startsWith("/laya") || new URLSearchParams(location.search).get("page") === "laya";
+window.__IS_LAYA = IS_LAYA;
+document.title = IS_LAYA ? "Laya Intel | Smart Money — Market Lab" : "Smart Money — Market Lab";
+document.getElementById(IS_LAYA ? "tab-laya" : "tab-primary").classList.add("active");
+document.getElementById("nav-meta").textContent = IS_LAYA
+  ? "Laya Calibrated System-1 · 5-Pillar SMC + HTF + Honest Abstain"
+  : "NSE F&O · Primary Displacement & Structure Engine";
+
+async function mount(hostId, url, extra = {}) {
   const html = await (await fetch(url, {cache: "no-store"})).text();
   const doc = new DOMParser().parseFromString(html, "text/html");
   const host = document.getElementById(hostId), root = host.attachShadow({mode: "open"});
@@ -46,13 +71,13 @@ async function mount(hostId, url) {
     if (p === "querySelectorAll") return s => root.querySelectorAll(s);
     const v = t[p]; return typeof v === "function" ? v.bind(t) : v;
   }});
-  code.forEach(c => new Function("document", c)(scoped));
+  code.forEach(c => new Function("document", "IS_LAYA", c)(scoped, Boolean(extra.isLaya)));
 }
 (async () => {
-  await mount("smart-host", "/smart.html");
+  await mount("smart-host", "/smart.html", {isLaya: IS_LAYA});
   document.getElementById("boot").remove();
-  await mount("sector-host", "/sector.html");
-  await mount("lab-host", "/lab.html");
+  await mount("sector-host", "/sector.html", {isLaya: IS_LAYA});
+  await mount("lab-host", "/lab.html", {isLaya: IS_LAYA});
 })();
 </script>
 </body>

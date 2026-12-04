@@ -150,13 +150,79 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 .rp-sw.o{background:#eef3fe}.rp-sw.o .h{color:#1d4ed8}.rp-sw.t{background:#fff6e5}.rp-sw.t .h{color:#9a5b00}
 .rp-foot{font-size:10px;color:var(--muted);margin-top:10px;line-height:1.45}
 @media (max-width:1100px){.rp-top{grid-template-columns:1fr 96px}.rp-sc{grid-column:1/-1}.rp-grid{grid-template-columns:1fr}.rp-swot{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Laya Intel summary strip */
+.laya-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:linear-gradient(90deg,#eef2ff,#f8faff);border:1px solid #c7d2fe;border-left:4px solid #2537a8;border-radius:6px;padding:7px 12px;margin-bottom:8px;font-size:11px;color:#1e293b}
+.laya-strip .ls-title{font:700 13px "Barlow Condensed",sans-serif;letter-spacing:.5px;color:#1e3a8a;display:flex;align-items:center;gap:6px}
+.laya-strip .ls-pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.laya-strip .ls-pill{background:#fff;border:1px solid #d5ddf8;border-radius:4px;padding:2px 8px;font-size:10.5px;color:#334155}
+.laya-strip .ls-pill b{color:#141a26}
+.tile .laya-ft{position:absolute;right:3px;top:3px;font-size:8.5px;font-weight:700;padding:0 4px;border-radius:2px;background:rgba(37,55,168,.9);color:#fff;z-index:2;letter-spacing:.2px}
+.tile .laya-ft.new{background:#15803d}
+.tile .laya-ft.bear-new{background:#b91c1c}
+/* Top 20 Bullish & Bearish Segment with TradingView links */
+#top20-wrap{margin-top:16px}
+.t20-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.t20-head h2{margin:0;font:700 17px "Barlow Condensed",sans-serif;letter-spacing:.6px;color:var(--ink)}
+.t20-head .t20-sub{font-size:11px;color:var(--muted)}
+.t20-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.t20-card{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--up);border-radius:6px;overflow:hidden}
+.t20-card.bear{border-top-color:var(--down)}
+.t20-ch{display:flex;align-items:center;justify-content:space-between;padding:8px 11px;border-bottom:1px solid #edf0f3;background:#fafbfd}
+.t20-ch b{font:700 14.5px "Barlow Condensed",sans-serif;letter-spacing:.5px}
+.t20-ch span{font-size:10.5px;color:var(--muted)}
+.t20-sc{overflow-x:auto}
+.t20-tbl{width:100%;border-collapse:collapse;font-size:11px}
+.t20-tbl th{text-align:right;padding:5px 7px;font-size:9.5px;font-weight:700;color:var(--muted);letter-spacing:.4px;border-bottom:1px solid #e6eaf0;background:#f8fafc;white-space:nowrap}
+.t20-tbl th.l,.t20-tbl td.l{text-align:left}
+.t20-tbl td{padding:5px 7px;text-align:right;border-bottom:1px solid #f1f3f6;white-space:nowrap;vertical-align:middle}
+.t20-tbl tbody tr{cursor:pointer;transition:background .12s}
+.t20-tbl tbody tr:hover{background:#f1f5fb}
+.t20-tbl tbody tr.hl-row{background:#e7eefc}
+.t20-rk{font-weight:700;font-size:10.5px;display:inline-block;min-width:20px;text-align:center;border-radius:3px;padding:1px 3px}
+.t20-rk.bull{background:var(--upbg);color:var(--up)}
+.t20-rk.bear{background:var(--downbg);color:var(--down)}
+.t20-symwrap{display:inline-flex;align-items:center;gap:6px}
+.t20-sym{font:700 13px "Barlow Condensed",sans-serif;letter-spacing:.35px;color:var(--ink)}
+.t20-sym:hover{text-decoration:underline;color:var(--blue)}
+.tv-link{display:inline-flex;align-items:center;gap:2px;font:700 9.5px "JetBrains Mono",monospace;padding:1px 5px;border-radius:3px;border:1px solid #cbd5e1;background:#f8fafc;color:#2563eb;text-decoration:none;line-height:1.35;transition:all .12s}
+.tv-link:hover{background:#2563eb;border-color:#2563eb;color:#ffffff}
+.t20-sec{font-size:10px;color:var(--muted);max-width:84px;overflow:hidden;text-overflow:ellipsis}
+.t20-liq{display:inline-block;font-size:9px;font-weight:700;padding:0 4px;border-radius:3px;background:#fef3c7;color:#92400e;margin-left:3px}
+.laya-act{display:inline-block;font-size:9px;font-weight:700;padding:1px 5px;border-radius:3px;letter-spacing:.25px}
+.laya-act.slong{background:#dcfce7;color:#166534;border:1px solid #86efac}
+.laya-act.long{background:#e7f5ec;color:#1f7a46;border:1px solid #b5e4c7}
+.laya-act.sshort{background:#fee2e2;color:#991b1b;border:1px solid #fca5a5}
+.laya-act.short{background:#fbe9ec;color:#b4233b;border:1px solid #f4b8c3}
+.laya-act.abstain{background:#f1f5f9;color:#475569;border:1px solid #cbd5e1}
+.laya-var{display:inline-block;font-size:9.5px;font-weight:700;padding:1px 4px;border-radius:3px}
+.laya-var.added{background:#dbeafe;color:#1d4ed8}
+.laya-var.up{background:#dcfce7;color:#15803d}
+.laya-var.dn{background:#fee2e2;color:#b91c1c}
+.laya-var.eq{color:var(--muted)}
+/* Laya vs Primary Variations Card */
+#laya-diff{margin-top:12px;background:#fff;border:1px solid #c7d2fe;border-radius:6px;overflow:hidden}
+.ld-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 12px;background:#eef2ff;border-bottom:1px solid #d5ddf8}
+.ld-head b{font:700 14px "Barlow Condensed",sans-serif;letter-spacing:.5px;color:#1e3a8a}
+.ld-head span{font-size:10.5px;color:#475569}
+.ld-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0}
+.ld-col{padding:10px 12px;border-right:1px solid #edf0f3}
+.ld-col:last-child{border-right:0}
+.ld-col h4{margin:0 0 6px;font:700 11px "JetBrains Mono",monospace;letter-spacing:.5px;color:var(--muted)}
+.ld-item{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #f1f3f6;font-size:10.5px}
+.ld-item:last-child{border-bottom:0}
+.ld-item .ld-rsn{color:var(--muted);font-size:10px;margin-top:1px}
+.ld-item .ld-side{font-size:9px;font-weight:700;padding:0 4px;border-radius:3px;margin-right:4px}
+.ld-item .ld-side.bull{background:var(--upbg);color:var(--up)}
+.ld-item .ld-side.bear{background:var(--downbg);color:var(--down)}
+@media (max-width:1160px){.t20-grid,.ld-grid{grid-template-columns:1fr}.ld-col{border-right:0;border-bottom:1px solid #edf0f3}.ld-col:last-child{border-bottom:0}}
 
 </style>
 </head>
 <body>
-<header><h1>SMART MONEY</h1><span class="sub">Every F&amp;O stock and NIFTY, BANKNIFTY, SENSEX: displacement, structure, zones and liquidity, live</span>
+<header><h1 id="sm-title">SMART MONEY</h1><span class="sub" id="sm-sub">Every F&amp;O stock and NIFTY, BANKNIFTY, SENSEX: displacement, structure, zones and liquidity, live</span>
   <span class="sp"></span><a href="#sectormap" onclick="document.querySelector('#sector-host').scrollIntoView({behavior:'smooth'});return false">Sector map ↓</a><span class="live" id="live"><span class="dot"></span>LIVE · –</span></header>
 <main>
+  <div id="laya-strip" class="laya-strip" style="display:none"></div>
   <div class="cards" id="cards"></div>
   <div id="stage">
     <canvas id="bg"></canvas>
@@ -167,7 +233,8 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
     <div id="chips"></div>
     <div id="tiles"><div class="half" id="hbull"></div><div class="half" id="hbear"></div></div>
   </div>
-  <div class="note">Lines: every F&amp;O stock's move since the open (green above, red below), indices dashed. Waterfall: every stock now, strongest at the top; the 20 strongest and 20 weakest connect to their tiles. Hover a line, a bar, a bead or a tile to follow one stock; hover a sector to see its stocks. Click to open its chart. Displacement = move since the open ÷ a normal day's range. Prices 2-3 s behind NSE (indices every 4 s, stocks every 12 s; Sensex 15 min late). A technical screen, not advice.</div>
+  <div class="note" id="sm-note">Lines: every F&amp;O stock's move since the open (green above, red below), indices dashed. Waterfall: every stock now, strongest at the top; the 20 strongest and 20 weakest connect to their tiles. Hover a line, a bar, a bead or a tile to follow one stock; hover a sector to see its stocks. Click to open its chart. Displacement = move since the open ÷ a normal day's range. Prices 2-3 s behind NSE (indices every 4 s, stocks every 12 s; Sensex 15 min late). A technical screen, not advice.</div>
+  <section id="top20-wrap"></section>
 </main>
 <div id="tip"></div>
 <div id="modal"><div class="box" id="mbox">
@@ -182,6 +249,17 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 const pc = (x, d = 2) => x == null ? "–" : (x > 0 ? "+" : "") + Number(x).toFixed(d) + "%";
 const C = {up: "#2f9e5f", down: "#d6455d", upL: "#9fd8b5", downL: "#f0a9b5", ink: "#141a26", blue: "#3b5bdb", grid: "#dfe3ea"};
 const NAMES = {NIFTY: "NIFTY", BANKNIFTY: "BANKNIFTY", SENSEX: "SENSEX"};
+const LAYA_MODE = typeof IS_LAYA !== "undefined" ? Boolean(IS_LAYA) : Boolean(window.__IS_LAYA);
+function getTradingViewUrl(symbol) {
+  const raw = String(symbol || "").trim().toUpperCase();
+  const tvSym = raw === "BAJAJ-AUTO" ? "BAJAJ_AUTO" : raw === "NAM-INDIA" ? "NAM_INDIA" : raw;
+  return `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(tvSym)}`;
+}
+if (LAYA_MODE) {
+  $("sm-title").textContent = "LAYA INTEL | SMART MONEY";
+  $("sm-sub").textContent = "Calibrated System-1 RLCD engine: 5-pillar SMC + HTF + sector alignment, Follow-Through & Trap Risk, honest Abstain gate";
+  $("sm-note").textContent = "Laya Intel stage: Top 20 Bullish & Bearish tiles are selected by Laya's 2-round calibrated tournament (filtering out counter-structure moves, overextended chases, and lagging-sector traps). Hover any stock or Top 20 row to inspect Laya confidence and rank variation vs. Primary Smart Money.";
+}
 let D = null, BY = {}, PATHS = {}, LAST_FULL = 0, H = null, G = null;
 const nowMin = () => Math.max(1, Math.min(375, Math.floor((Date.now() / 1000 + 19800) % 86400 / 60) - 555));
 
@@ -242,9 +320,11 @@ function tileHTML(s, big) {
   const r = s.read || {}, st = r.struct, side = s.side;
   const stars = Math.max(1, Math.min(5, Math.ceil(Math.abs(s.disp) / 0.8)));
   const tag = st ? `<span class="tag ${st.dir} ${st.type === "CHoCH" ? "choch" : ""}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</span>` : "";
-  const det = big ? `<div class="det">ST ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</b> ${st.time}` : "–"}${r.ob ? `<br>OB ${Math.abs(r.ob.dist_pct)}% ${r.ob.dist_pct < 0 ? "below" : "above"}` : ""}${r.fvg ? `<br>FVG ${Math.abs(r.fvg.dist_pct)}% ${r.fvg.dist_pct < 0 ? "below" : "above"}` : ""}<br>LIQ ${s.liq && s.liq.length ? `<span style="color:var(--gold)">${s.liq.join(" + ")} swept</span>` : "not swept"}</div>` : "";
+  const ly = LAYA_MODE && s.laya ? s.laya : null;
+  const layaPill = ly ? `<span class="laya-ft ${ly.variation === "ADDED" ? (side === "bull" ? "new" : "bear-new") : ""}">${ly.variation === "ADDED" ? "+NEW " : ""}FT ${ly.followThroughProb}%</span>` : "";
+  const det = big ? `<div class="det">ST ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</b> ${st.time}` : "–"}${ly ? ` · <b style="color:#1e3a8a">${esc(ly.action)}</b>` : ""}${r.ob ? `<br>OB ${Math.abs(r.ob.dist_pct)}% ${r.ob.dist_pct < 0 ? "below" : "above"}` : ""}${r.fvg ? `<br>FVG ${Math.abs(r.fvg.dist_pct)}% ${r.fvg.dist_pct < 0 ? "below" : "above"}` : ""}<br>LIQ ${s.liq && s.liq.length ? `<span style="color:var(--gold)">${s.liq.join(" + ")} swept</span>` : "not swept"}</div>` : "";
   return `<div class="tile ${side} ${big ? "big" : ""}" data-s="${s.sym}" data-k="t:${s.sym}" data-v="${s.ltp}">
-    <canvas></canvas><div class="lab">${big ? `<span class="logo" style="color:${side === "bull" ? "var(--up)" : "var(--down)"}">${esc(s.sym[0])}</span>` : ""}<b style="display:inline">${esc(s.sym)}</b><br><span class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</span>${big ? `<br><span class="stars ${side === "bull" ? "up" : "down"}">${"●".repeat(stars)}<span style="opacity:.25">${"●".repeat(5 - stars)}</span></span>` : `<br>${tag}`}</div>
+    <canvas></canvas>${layaPill}<div class="lab">${big ? `<span class="logo" style="color:${side === "bull" ? "var(--up)" : "var(--down)"}">${esc(s.sym[0])}</span>` : ""}<b style="display:inline">${esc(s.sym)}</b><br><span class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</span>${big ? `<br><span class="stars ${side === "bull" ? "up" : "down"}">${"●".repeat(stars)}<span style="opacity:.25">${"●".repeat(5 - stars)}</span></span>` : `<br>${tag}`}</div>
     <span class="rk ${side === "bull" ? "up" : "down"}">${String(s.rank).padStart(2, "0")}</span>${big || s.rank <= 7 ? `<span class="px" ${big ? 'style="bottom:46%"' : ""}>${s.ltp.toLocaleString("en-IN", {minimumFractionDigits: 2})}</span>` : ""}${det}</div>`;
 }
 function tiles() {
@@ -452,15 +532,18 @@ function setH(h, e) {
   if (same) return;
   document.querySelectorAll(".tile[data-s]").forEach(t => { const s = BY[t.dataset.s]; t.classList.toggle("dim", !!h && !(s && matches(s))); t.classList.toggle("hl", !!h && h.type === "stock" && s && s.sym === h.key); });
   document.querySelectorAll(".chip").forEach(c => { c.classList.toggle("on", !!h && h.type === "sector" && c.dataset.sec === h.key); c.classList.toggle("dim", !!h && h.type === "sector" && c.dataset.sec !== h.key); });
+  document.querySelectorAll("tr[data-t20]").forEach(r => { r.classList.toggle("hl-row", !!h && h.type === "stock" && r.dataset.t20 === h.key); });
   draw(); beads();
 }
 function tip(s, e) {
   if (!s) return;
   const t = $("tip"); t.style.display = "block";
-  t.style.left = Math.min(innerWidth - 240, e.clientX + 14) + "px"; t.style.top = Math.min(innerHeight - 120, e.clientY + 14) + "px";
+  t.style.left = Math.min(innerWidth - 260, e.clientX + 14) + "px"; t.style.top = Math.min(innerHeight - 165, e.clientY + 14) + "px";
   const st = (s.read || {}).struct;
+  const ly = LAYA_MODE && s.laya ? s.laya : null;
+  const layaHtml = ly ? `<br><span style="color:#1e3a8a;font-weight:700">LAYA ${esc(ly.action)}</span> · FT ${ly.followThroughProb}% · Trap ${ly.trapRisk}%<br><span class="muted">Primary #${ly.primaryRank ?? "–"} → Laya #${ly.layaRank ?? "–"} · ${esc(ly.regime)}</span>` : "";
   t.innerHTML = `<b>${esc(s.sym)}</b> <span class="muted">· ${esc(s.sector)}</span><br>₹${s.ltp.toLocaleString("en-IN", {minimumFractionDigits: 2})} · <span class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</span><br>
-    DISPLACEMENT ${s.disp > 0 ? "+" : ""}${s.disp.toFixed(2)} · ${s.side === "bull" ? "BULLISH" : "BEARISH"} #${s.rank}<br>FROM THE OPEN ${pc(s.from_open)}<br>STRUCTURE ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}" style="font:700 10.5px JetBrains Mono">${st.type} ${st.dir === "bull" ? "↑" : "↓"} ${st.time}</b>` : "–"}`;
+    DISPLACEMENT ${s.disp > 0 ? "+" : ""}${s.disp.toFixed(2)} · ${s.side === "bull" ? "BULLISH" : "BEARISH"} #${s.rank}<br>FROM THE OPEN ${pc(s.from_open)}<br>STRUCTURE ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}" style="font:700 10.5px JetBrains Mono">${st.type} ${st.dir === "bull" ? "↑" : "↓"} ${st.time}</b>` : "–"}${layaHtml}`;
 }
 function nearestLine(mx, my) {
   let best = null, bd = 9;
@@ -484,11 +567,141 @@ const SEEN = {};
 function flash() {
   document.querySelectorAll("[data-k]").forEach(el => { const k = el.dataset.k, v = +el.dataset.v; if (k in SEEN && SEEN[k] !== v) { el.classList.remove("flash-up", "flash-down"); void el.offsetWidth; el.classList.add(v > SEEN[k] ? "flash-up" : "flash-down"); } SEEN[k] = v; });
 }
+// ---------- Top 20 Bullish & Bearish Segment (with TradingView links + Laya Variations) ----------
+function layaActionClass(act) {
+  if (act === "STRONG LONG") return "slong";
+  if (act === "LONG") return "long";
+  if (act === "STRONG SHORT") return "sshort";
+  if (act === "SHORT") return "short";
+  return "abstain";
+}
+function layaVarBadge(ly) {
+  if (!ly) return "";
+  if (ly.variation === "ADDED") return `<span class="laya-var added" title="Was Primary #${ly.primaryRank ?? "–"}">+NEW (#${ly.primaryRank ?? "–"})</span>`;
+  if (ly.variation === "ABSTAINED") return `<span class="laya-var dn">ABSTAIN</span>`;
+  if (ly.rankDelta > 0) return `<span class="laya-var up" title="Primary #${ly.primaryRank}">▲+${ly.rankDelta}</span>`;
+  if (ly.rankDelta < 0) return `<span class="laya-var dn" title="Primary #${ly.primaryRank}">▼${ly.rankDelta}</span>`;
+  return `<span class="laya-var eq" title="Same as Primary #${ly.primaryRank}">=</span>`;
+}
+function renderTop20() {
+  const wrap = $("top20-wrap");
+  if (!wrap || !D) return;
+  const strip = $("laya-strip");
+  if (LAYA_MODE && D.laya_meta && strip) {
+    const m = D.laya_meta;
+    strip.style.display = "flex";
+    strip.innerHTML = `<div class="ls-title">LAYA SYSTEM-1 RLCD ENGINE · CALIBRATED DECISION LAYER</div>
+      <div class="ls-pills">
+        <span class="ls-pill">Bull Qualified: <b class="up">${m.bullQualified}</b> · Abstained: <b>${m.bullAbstained}</b></span>
+        <span class="ls-pill">Bear Qualified: <b class="down">${m.bearQualified}</b> · Abstained: <b>${m.bearAbstained}</b></span>
+        <span class="ls-pill">Top 20 Overlap vs Primary: <b>${m.bullOverlapCount}/20 Bull</b> · <b>${m.bearOverlapCount}/20 Bear</b></span>
+        <span class="ls-pill">Temp: <b>T_choice ${m.tempChoice} · T_noul ${m.tempNoul}</b></span>
+      </div>`;
+  } else if (strip) {
+    strip.style.display = "none";
+  }
+
+  const buildRows = (syms, side) => syms.slice(0, 20).map((sym, idx) => {
+    const s = BY[sym];
+    if (!s) return "";
+    const st = (s.read || {}).struct;
+    const tvUrl = getTradingViewUrl(s.sym);
+    const ly = LAYA_MODE && s.laya ? s.laya : null;
+    const smcCell = st
+      ? `<span class="tag ${st.dir} ${st.type === "CHoCH" ? "choch" : ""}" style="margin:0">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</span>${s.liq && s.liq.length ? `<span class="t20-liq">${esc(s.liq.join("+"))}</span>` : ""}`
+      : `<span class="muted">–</span>`;
+    return `<tr data-t20="${esc(s.sym)}" title="${ly ? esc(ly.reason) : "Click symbol for in-app chart or TV ↗ for TradingView"}">
+      <td class="l"><span class="t20-rk ${side}">${String(idx + 1).padStart(2, "0")}</span></td>
+      <td class="l"><span class="t20-symwrap"><span class="t20-sym">${esc(s.sym)}</span><a class="tv-link" href="${tvUrl}" target="_blank" rel="noopener noreferrer" title="Open NSE:${esc(s.sym)} on TradingView">TV ↗</a></span></td>
+      <td class="l t20-sec">${esc(s.sector)}</td>
+      <td>${Number(s.ltp).toLocaleString("en-IN", {minimumFractionDigits: 2})}</td>
+      <td class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</td>
+      <td class="${s.from_open >= 0 ? "up" : "down"}">${pc(s.from_open)}</td>
+      <td class="${s.disp >= 0 ? "up" : "down"}" style="font-weight:700">${s.disp > 0 ? "+" : ""}${Number(s.disp).toFixed(2)}×</td>
+      ${LAYA_MODE ? `<td class="l">${ly ? `<span class="laya-act ${layaActionClass(ly.action)}">${esc(ly.action)}</span>` : "–"}</td>
+        <td>${ly ? `<b class="${ly.followThroughProb >= 65 ? "up" : ""}">${ly.followThroughProb}%</b> <span class="muted">/ ${ly.trapRisk}%</span>` : "–"}</td>
+        <td>${layaVarBadge(ly)}</td>` : `<td class="l">${smcCell}</td>`}
+    </tr>`;
+  }).join("");
+
+  const colsHead = LAYA_MODE
+    ? `<tr><th class="l">#</th><th class="l">SYMBOL · TRADINGVIEW</th><th class="l">SECTOR</th><th>LTP</th><th>CHG</th><th>OPEN</th><th>DISP</th><th class="l">LAYA CALL</th><th>FT / TRAP</th><th>VS PRIMARY</th></tr>`
+    : `<tr><th class="l">#</th><th class="l">SYMBOL · TRADINGVIEW</th><th class="l">SECTOR</th><th>LTP</th><th>CHG</th><th>OPEN</th><th>DISP</th><th class="l">SMC / LIQ</th></tr>`;
+
+  let diffHtml = "";
+  if (LAYA_MODE && D.laya_meta) {
+    const m = D.laya_meta;
+    const addedAll = [
+      ...(m.bullAdded || []).map(x => ({...x, side: "bull"})),
+      ...(m.bearAdded || []).map(x => ({...x, side: "bear"})),
+    ];
+    const droppedAll = [
+      ...(m.bullDropped || []).map(x => ({...x, side: "bull"})),
+      ...(m.bearDropped || []).map(x => ({...x, side: "bear"})),
+    ];
+    const renderItem = (x, mode) => `<div class="ld-item">
+      <div>
+        <span class="ld-side ${x.side}">${x.side === "bull" ? "BULL" : "BEAR"}</span>
+        <span class="t20-sym" data-open="${esc(x.sym)}" style="cursor:pointer">${esc(x.sym)}</span>
+        <a class="tv-link" style="margin-left:5px" href="${getTradingViewUrl(x.sym)}" target="_blank" rel="noopener noreferrer">TV ↗</a>
+        <span class="laya-act ${layaActionClass(x.action)}" style="margin-left:5px">${esc(x.action)}</span>
+        <div class="ld-rsn">${esc(x.reason)}</div>
+      </div>
+      <div style="text-align:right;white-space:nowrap">
+        <div>${mode === "add" ? `Primary #${x.primaryRank ?? "–"} → <b>Laya #${x.layaRank}</b>` : `Primary <b>#${x.primaryRank}</b> → Laya #${x.layaRank ?? "–"}`}</div>
+        <div class="muted" style="font-size:9.5px">FT ${x.ft}% · Trap ${x.trap}%</div>
+      </div>
+    </div>`;
+
+    diffHtml = `<div id="laya-diff">
+      <div class="ld-head">
+        <b>LAYA INTEL vs. PRIMARY SMART MONEY — LIVE VARIATIONS</b>
+        <span>${addedAll.length} newly promoted into Top 20 · ${droppedAll.length} filtered/abstained from Primary Top 20</span>
+      </div>
+      <div class="ld-grid">
+        <div class="ld-col">
+          <h4>PROMOTED / ADDED INTO TOP 20 BY LAYA (${addedAll.length})</h4>
+          ${addedAll.length ? addedAll.map(x => renderItem(x, "add")).join("") : '<div class="muted">Laya Top 20 matches Primary Smart Money Top 20 right now.</div>'}
+        </div>
+        <div class="ld-col">
+          <h4>FILTERED / ABSTAINED FROM PRIMARY TOP 20 (${droppedAll.length})</h4>
+          ${droppedAll.length ? droppedAll.map(x => renderItem(x, "drop")).join("") : '<div class="muted">No Primary Top 20 stocks were filtered out.</div>'}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  wrap.innerHTML = `<div class="t20-head">
+      <h2>${LAYA_MODE ? "LAYA INTEL · TOP 20 BULLISH & TOP 20 BEARISH FINALISTS" : "TOP 20 BULLISH & TOP 20 BEARISH ROTATION"}</h2>
+      <span class="t20-sub">${LAYA_MODE ? "Ranked by Laya calibrated composite score (Follow-Through, Trap Risk & 5-pillar alignment) · Click symbol for chart or TV ↗ for TradingView" : "All 40 rotating Smart Money leaders ranked by intraday displacement (Open % ÷ 20-day avg range) · Click symbol for chart or TV ↗ for TradingView"}</span>
+    </div>
+    <div class="t20-grid">
+      <div class="t20-card bull">
+        <div class="t20-ch"><b class="up">▲ TOP 20 BULLISH</b><span>${D.bull.length} total advancing</span></div>
+        <div class="t20-sc"><table class="t20-tbl"><thead>${colsHead}</thead><tbody>${buildRows(D.bull, "bull")}</tbody></table></div>
+      </div>
+      <div class="t20-card bear">
+        <div class="t20-ch"><b class="down">▼ TOP 20 BEARISH</b><span>${D.bear.length} total declining</span></div>
+        <div class="t20-sc"><table class="t20-tbl"><thead>${colsHead}</thead><tbody>${buildRows(D.bear, "bear")}</tbody></table></div>
+      </div>
+    </div>${diffHtml}`;
+
+  wrap.querySelectorAll("tr[data-t20]").forEach(tr => {
+    const sym = tr.dataset.t20;
+    tr.onmouseenter = () => setH({type: "stock", key: sym});
+    tr.onmouseleave = () => setH(null);
+    tr.onclick = e => { if (e.target.closest(".tv-link")) return; openChart(sym); };
+  });
+  wrap.querySelectorAll("[data-open]").forEach(el => {
+    el.onclick = () => openChart(el.dataset.open);
+  });
+}
+
 function render() {
   if (!D || !D.stocks || !D.stocks.length) return;
   G = geometry(); BY = Object.fromEntries(D.stocks.map(s => [s.sym, s]));
   $("nb").textContent = D.bull.length; $("nr").textContent = D.bear.length;
-  cards(); tiles(); chips(); flash();
+  cards(); tiles(); chips(); renderTop20(); flash();
   animate();
   PREV = Object.fromEntries(D.stocks.map(x => [x.sym, [x.from_open, x.disp]]));
   if (H && H.type === "stock") setH({...H});
@@ -496,7 +709,8 @@ function render() {
 async function load() {
   try {
     const full = Date.now() - LAST_FULL > 30000;
-    const nd = await (await fetch(full ? "/api/sm/live" : "/api/sm/live?paths=0")).json();
+    const ep = LAYA_MODE ? "/api/laya/sm/live" : "/api/sm/live";
+    const nd = await (await fetch(full ? ep : ep + "?paths=0")).json();
     if (!nd.stocks || !nd.stocks.length) { $("live").innerHTML = "loading the tape (about a minute)…"; return; }
     if (full) { LAST_FULL = Date.now(); PATHS = Object.fromEntries(nd.stocks.map(s => [s.sym, s.path])); }
     const m = nowMin();
@@ -559,9 +773,11 @@ window.addEventListener("rt", e => {
   if (MSYM && ch[MSYM] && $("modal").style.display === "flex") candleTick(ch[MSYM].ltp, Date.now() / 1000, ch[MSYM].prev);
 });
 function relist() {
-  const bull = D.stocks.filter(s => s.from_open > 0).sort((a, b) => b.disp - a.disp), bear = D.stocks.filter(s => s.from_open <= 0).sort((a, b) => a.disp - b.disp);
-  bull.forEach((s, i) => { s.side = "bull"; s.rank = i + 1; }); bear.forEach((s, i) => { s.side = "bear"; s.rank = i + 1; });
-  D.bull = bull.map(s => s.sym); D.bear = bear.map(s => s.sym);
+  if (!LAYA_MODE) {
+    const bull = D.stocks.filter(s => s.from_open > 0).sort((a, b) => b.disp - a.disp), bear = D.stocks.filter(s => s.from_open <= 0).sort((a, b) => a.disp - b.disp);
+    bull.forEach((s, i) => { s.side = "bull"; s.rank = i + 1; }); bear.forEach((s, i) => { s.side = "bear"; s.rank = i + 1; });
+    D.bull = bull.map(s => s.sym); D.bear = bear.map(s => s.sym);
+  }
   const by = {}; D.stocks.forEach(s => (by[s.sector] = by[s.sector] || []).push(s));
   D.sectors = Object.entries(by).map(([name, v]) => ({name, pct: +(v.reduce((a, s) => a + s.pct, 0) / v.length).toFixed(2), up: v.filter(s => s.pct > 0).length, down: v.filter(s => s.pct < 0).length, n: v.length})).sort((a, b) => b.pct - a.pct);
 }
