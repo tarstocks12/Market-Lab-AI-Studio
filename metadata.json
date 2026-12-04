@@ -1,0 +1,8 @@
+{
+  "name": "Market Lab",
+  "description": "An NSE market dashboard featuring Smart Money intraday displacement and structure, Sector Map relative rotation, interactive charts with order blocks and fair-value gaps, plain-language company research notes, and the Swing Lab backtest radar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
