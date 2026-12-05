@@ -62,7 +62,8 @@ function softmaxWithTemp<T extends string>(logits: Record<T, number>, temp: numb
 function evaluateLayaForStock(
   s: LiveStockRow,
   sectorPctMap: Map<string, number>,
-  niftyPct: number
+  niftyPct: number,
+  asOfDate?: string
 ): LayaDecision {
   const isBullMove = s.from_open > 0;
   const absDisp = Math.abs(s.disp);
@@ -91,11 +92,18 @@ function evaluateLayaForStock(
   let htfAligned = false;
   let htfConflict = false;
   if (daily && daily.close.length >= 50) {
-    const cl = daily.close;
-    const dma50 = cl.slice(-50).reduce((a, b) => a + b, 0) / 50;
-    const w1 = cl.length > 5 ? (cl[cl.length - 1] / cl[cl.length - 6] - 1) * 100 : 0;
-    htfAligned = isBullMove ? s.ltp > dma50 && w1 >= -0.8 : s.ltp < dma50 && w1 <= 0.8;
-    htfConflict = isBullMove ? s.ltp < dma50 * 0.97 && w1 < -2.0 : s.ltp > dma50 * 1.03 && w1 > 2.0;
+    let endIdx = daily.close.length;
+    if (asOfDate) {
+      const di = daily.dates.indexOf(asOfDate);
+      if (di >= 50) endIdx = di + 1;
+    }
+    const cl = daily.close.slice(0, endIdx);
+    if (cl.length >= 50) {
+      const dma50 = cl.slice(-50).reduce((a, b) => a + b, 0) / 50;
+      const w1 = cl.length > 5 ? (cl[cl.length - 1] / cl[cl.length - 6] - 1) * 100 : 0;
+      htfAligned = isBullMove ? s.ltp > dma50 && w1 >= -0.8 : s.ltp < dma50 && w1 <= 0.8;
+      htfConflict = isBullMove ? s.ltp < dma50 * 0.97 && w1 < -2.0 : s.ltp > dma50 * 1.03 && w1 > 2.0;
+    }
   }
   // Pillar E: SMC Zone / Liquidity Confirmation (OB/FVG support or clean liquidity expansion)
   const obSupport = Boolean(ob && ((isBullMove && ob.dir > 0 && ob.dist_pct < 0) || (!isBullMove && ob.dir < 0 && ob.dist_pct > 0)));
@@ -275,21 +283,20 @@ function evaluateLayaForStock(
   };
 }
 
-export function getLayaSmartMoneySnapshot(includePaths = true) {
-  const base = getSmartMoneySnapshot(true);
-  const niftyPct = MARKET_STATE.sectorIndices.get("NIFTY 50")?.pct ?? 0;
+export function applyLayaToSnapshot(base: any, includePaths = true, asOfDate?: string) {
+  const niftyPct = base?.indices?.NIFTY?.pct ?? MARKET_STATE.sectorIndices.get("NIFTY 50")?.pct ?? 0;
   const sectorPctMap = new Map<string, number>();
-  for (const sec of base.sectors) {
+  for (const sec of base.sectors || []) {
     sectorPctMap.set(sec.name, sec.pct);
   }
 
   // Primary Top 20 sets for direct variation comparison
-  const primaryBullTop20 = new Set(base.bull.slice(0, 20));
-  const primaryBearTop20 = new Set(base.bear.slice(0, 20));
+  const primaryBullTop20 = new Set<string>((base.bull || []).slice(0, 20));
+  const primaryBearTop20 = new Set<string>((base.bear || []).slice(0, 20));
 
   // Evaluate Laya decision engine across every F&O stock
   const evaluated: LayaStockRow[] = (base.stocks as LiveStockRow[]).map((s) => {
-    const decision = evaluateLayaForStock(s, sectorPctMap, niftyPct);
+    const decision = evaluateLayaForStock(s, sectorPctMap, niftyPct, asOfDate);
     return {
       ...s,
       laya: decision,
@@ -433,4 +440,9 @@ export function getLayaSmartMoneySnapshot(includePaths = true) {
       })),
     },
   };
+}
+
+export function getLayaSmartMoneySnapshot(includePaths = true) {
+  const base = getSmartMoneySnapshot(true);
+  return applyLayaToSnapshot(base, includePaths);
 }

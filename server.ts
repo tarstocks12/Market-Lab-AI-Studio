@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
@@ -23,6 +24,13 @@ import {
 } from "./src/swing.ts";
 import { buildResearchReport } from "./src/research.ts";
 import { getLayaSmartMoneySnapshot } from "./src/laya.ts";
+import {
+  formatTradingDayLabel,
+  getHistoricalSmartMoneySnapshot,
+  getPreviousFiveTradingDates,
+  getTodayArchivePayload,
+  getTodayDateKey,
+} from "./src/history.ts";
 import { STOCK_LIST } from "./src/universe.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -43,7 +51,43 @@ async function ensureBooted() {
   }
 }
 
-// ==================== SMART MONEY ====================
+// ==================== FIREBASE RUNTIME CONFIG (CONCEALED FROM GIT) ====================
+
+app.get("/api/firebase-config", (_req, res) => {
+  try {
+    const cfgPath = path.join(__dirname, "firebase-applet-config.json");
+    if (fs.existsSync(cfgPath)) {
+      const raw = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+      return res.json({
+        configured: Boolean(raw.apiKey && raw.projectId),
+        projectId: raw.projectId || "",
+        appId: raw.appId || "",
+        apiKey: raw.apiKey || "",
+        authDomain: raw.authDomain || "",
+        firestoreDatabaseId: raw.firestoreDatabaseId || "(default)",
+        storageBucket: raw.storageBucket || "",
+        messagingSenderId: raw.messagingSenderId || "",
+      });
+    }
+    if (process.env.FIREBASE_API_KEY && process.env.FIREBASE_PROJECT_ID) {
+      return res.json({
+        configured: true,
+        projectId: process.env.FIREBASE_PROJECT_ID,
+        appId: process.env.FIREBASE_APP_ID || "",
+        apiKey: process.env.FIREBASE_API_KEY,
+        authDomain: process.env.FIREBASE_AUTH_DOMAIN || "",
+        firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID || "(default)",
+        storageBucket: process.env.FIREBASE_STORAGE_BUCKET || "",
+        messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID || "",
+      });
+    }
+    return res.json({ configured: false });
+  } catch {
+    return res.json({ configured: false });
+  }
+});
+
+// ==================== SMART MONEY & LAYA INTEL ====================
 
 app.get("/api/sm/live", async (req, res) => {
   try {
@@ -62,6 +106,47 @@ app.get("/api/laya/sm/live", async (req, res) => {
     res.json(getLayaSmartMoneySnapshot(includePaths));
   } catch (e: any) {
     res.status(500).json({ error: e?.message || "laya live feed error" });
+  }
+});
+
+app.get("/api/sm/history/dates", async (_req, res) => {
+  try {
+    await ensureBooted();
+    res.json({
+      today: formatTradingDayLabel(getTodayDateKey()),
+      days: getPreviousFiveTradingDates(),
+    });
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message || "history dates error" });
+  }
+});
+
+app.get("/api/sm/history", async (req, res) => {
+  try {
+    await ensureBooted();
+    const dateKey = String(req.query.date || "").trim();
+    res.json(getHistoricalSmartMoneySnapshot(dateKey, "primary"));
+  } catch (e: any) {
+    res.status(400).json({ error: e?.message || "history error" });
+  }
+});
+
+app.get("/api/laya/sm/history", async (req, res) => {
+  try {
+    await ensureBooted();
+    const dateKey = String(req.query.date || "").trim();
+    res.json(getHistoricalSmartMoneySnapshot(dateKey, "laya"));
+  } catch (e: any) {
+    res.status(400).json({ error: e?.message || "laya history error" });
+  }
+});
+
+app.get("/api/sm/archive/today", async (_req, res) => {
+  try {
+    await ensureBooted();
+    res.json(getTodayArchivePayload());
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message || "archive today error" });
   }
 });
 

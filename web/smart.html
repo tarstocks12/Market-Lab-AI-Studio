@@ -156,9 +156,24 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 .laya-strip .ls-pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .laya-strip .ls-pill{background:#fff;border:1px solid #d5ddf8;border-radius:4px;padding:2px 8px;font-size:10.5px;color:#334155}
 .laya-strip .ls-pill b{color:#141a26}
-.tile .laya-ft{position:absolute;right:3px;top:3px;font-size:8.5px;font-weight:700;padding:0 4px;border-radius:2px;background:rgba(37,55,168,.9);color:#fff;z-index:2;letter-spacing:.2px}
+.tile .laya-ft{position:absolute;right:4px;top:4px;font-size:8.5px;font-weight:700;padding:0 4px;border-radius:2px;background:rgba(37,55,168,.92);color:#fff;z-index:2;letter-spacing:.2px;pointer-events:none}
+.tile:not(.big) .laya-ft{top:auto;bottom:2px;right:3px;font-size:8px}
 .tile .laya-ft.new{background:#15803d}
 .tile .laya-ft.bear-new{background:#b91c1c}
+/* Replay & 5-Day History Toolbar (matches Sector Map replay bar) */
+.sm-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:8px;margin-bottom:2px}
+.sm-hist{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:5px 10px}
+.sm-hist label{font:700 10.5px "JetBrains Mono",monospace;color:var(--muted);letter-spacing:.4px}
+.sm-hist select{font:600 12px Inter,system-ui,sans-serif;border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:#f8fafc;color:var(--ink);cursor:pointer;outline:none;transition:border-color .15s}
+.sm-hist select:hover,.sm-hist select:focus{border-color:#2563eb;background:#fff}
+.sm-hbadge{font:700 10px "JetBrains Mono",monospace;padding:2px 7px;border-radius:5px;background:#eef2ff;color:#1e3a8a;border:1px solid #c7d2fe}
+.sm-hbadge.locked{background:#dcfce7;color:#166534;border-color:#86efac}
+.sm-replay{display:inline-flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.sm-replay button{background:#2563eb;color:#fff;border:0;border-radius:7px;padding:5px 12px;font:600 12px Inter,system-ui,sans-serif;cursor:pointer;transition:filter .15s}
+.sm-replay button:hover{filter:brightness(1.08)}
+.sm-replay .at{font:500 12px Inter,system-ui,sans-serif;color:var(--muted);min-width:74px;text-align:center}
+.sm-replay input[type="range"]{width:190px;accent-color:#2563eb;cursor:pointer}
+@media (max-width:760px){.sm-bar{flex-direction:column;align-items:stretch}.sm-replay{justify-content:space-between}.sm-replay input[type="range"]{flex:1;width:auto}}
 /* Top 20 Bullish & Bearish Segment with TradingView links */
 #top20-wrap{margin-top:16px}
 .t20-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px}
@@ -224,6 +239,20 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 <main>
   <div id="laya-strip" class="laya-strip" style="display:none"></div>
   <div class="cards" id="cards"></div>
+  <div class="sm-bar" id="sm-bar">
+    <div class="sm-hist">
+      <label for="day-sel">SESSION</label>
+      <select id="day-sel" aria-label="Select trading session">
+        <option value="today">Today · Live</option>
+      </select>
+      <span class="sm-hbadge" id="hist-badge" style="display:none"></span>
+    </div>
+    <div class="sm-replay">
+      <button id="sm-play" type="button">▶ Replay today</button>
+      <span class="at" id="sm-at">Now · live</span>
+      <input type="range" id="sm-slider" min="0" max="375" value="375" step="5" aria-label="Intraday replay timeline">
+    </div>
+  </div>
   <div id="stage">
     <canvas id="bg"></canvas>
     <canvas id="fx"></canvas>
@@ -260,8 +289,23 @@ if (LAYA_MODE) {
   $("sm-sub").textContent = "Calibrated System-1 RLCD engine: 5-pillar SMC + HTF + sector alignment, Follow-Through & Trap Risk, honest Abstain gate";
   $("sm-note").textContent = "Laya Intel stage: Top 20 Bullish & Bearish tiles are selected by Laya's 2-round calibrated tournament (filtering out counter-structure moves, overextended chases, and lagging-sector traps). Hover any stock or Top 20 row to inspect Laya confidence and rank variation vs. Primary Smart Money.";
 }
-let D = null, BY = {}, PATHS = {}, LAST_FULL = 0, H = null, G = null;
+let D = null, RAW_D = null, BY = {}, PATHS = {}, LAST_FULL = 0, H = null, G = null;
+let SEL_DATE = "today", HIST_DAYS = [], AT = null, PLAY = null;
 const nowMin = () => Math.max(1, Math.min(375, Math.floor((Date.now() / 1000 + 19800) % 86400 / 60) - 555));
+function hm(m) {
+  const t = 555 + Math.max(0, Math.min(375, Math.round(m)));
+  return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+}
+function fullSessionMaxMin() {
+  if (!RAW_D || !RAW_D.stocks || !RAW_D.stocks.length) return SEL_DATE === "today" ? nowMin() : 375;
+  let mx = 0;
+  for (const s of RAW_D.stocks) {
+    const p = s.path;
+    if (p && p.length) mx = Math.max(mx, p[p.length - 1][0]);
+  }
+  if (SEL_DATE !== "today") return Math.max(30, mx || 375);
+  return Math.max(15, mx || nowMin());
+}
 
 // ---------- ladder chart: each bar a column of short dashes up to its close ----------
 function ladder(cv, bars, opt = {}) {
@@ -309,7 +353,7 @@ function geometry() {
   const hiV = Math.max(.4, Math.min(8, q(.985))), loV = Math.min(-.4, Math.max(-8, q(.015)));
   const tTop = yScale(hiV), tBot = yScale(loV), lim = Math.max(hiV, -loV);
   const Y = v => T + (tTop - yScale(Math.max(loV, Math.min(hiV, v)))) / (tTop - tBot) * (B - T);
-  const nm = nowMin(), X = m => L + m / nm * (chartR - L);
+  const nm = fullSessionMaxMin(), X = m => L + Math.min(m, nm) / Math.max(1, nm) * (chartR - L);
   return {W, Hs, L, CH, T, B, chartR, wfL: chartR, wfR: chartR + wfW, tilesL: W - tilesW, tilesW, beadsH, Y, X, lim, hiV, loV, nm};
 }
 
@@ -395,8 +439,13 @@ function draw() {
   });
   for (let m = 45; m < g.nm; m += 60) { const xx = g.X(m); x.beginPath(); x.moveTo(xx, g.T); x.lineTo(xx, g.B); x.stroke(); }
   [["09:15", 0], ["10:00", 45], ["11:00", 105], ["12:00", 165], ["13:00", 225], ["14:00", 285], ["15:00", 345]].forEach(([t, m]) => { if (m < g.nm - 20) x.fillText(t, g.X(m) - 14, g.Hs - 4); });
-  const tnow = new Date().toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit"});
-  x.fillStyle = C.ink; x.fillText(tnow, g.chartR - 16, g.Hs - 4);
+  const tnow = AT != null ? hm(AT) : (D.historical ? "15:30" : new Date().toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit"}));
+  x.fillStyle = AT != null ? C.blue : C.ink; x.fillText(tnow, g.chartR - 18, g.Hs - 4);
+  if (AT != null) {
+    const px = g.X(AT);
+    x.save(); x.strokeStyle = "rgba(37,99,235,.55)"; x.lineWidth = 1.5; x.setLineDash([4, 3]);
+    x.beginPath(); x.moveTo(px, g.T); x.lineTo(px, g.B); x.stroke(); x.restore();
+  }
   // side bar: green above zero, red below
   x.fillStyle = C.up; x.fillRect(g.L - 6, g.T, 2, y0 - g.T); x.fillStyle = C.down; x.fillRect(g.L - 6, y0, 2, g.B - y0);
   // stock lines
@@ -405,7 +454,8 @@ function draw() {
   for (const s of ordered) {
     const p = s.path || [];
     if (p.length < 2) continue;
-    const pts = []; for (let i = 0; i < p.length; i += 3) pts.push([g.X(p[i][0]), g.Y(p[i][1])]);
+    const step = p.length > 120 ? 3 : 1;
+    const pts = []; for (let i = 0; i < p.length; i += step) pts.push([g.X(p[i][0]), g.Y(p[i][1])]);
     pts.push([g.X(p.at(-1)[0]), g.Y(FO(s))]);
     PTS[s.sym] = pts;
     const strong = s.rank <= 20, up = FO(s) >= 0, m = matches(s);
@@ -697,16 +747,360 @@ function renderTop20() {
   });
 }
 
-function render() {
+// ---------- Replay Slicer & Client Laya Replay Evaluator ----------
+function sigT(logit, t) {
+  const z = Math.max(-12, Math.min(12, logit / Math.max(0.05, t)));
+  return 1 / (1 + Math.exp(-z));
+}
+function sliceSnapshotAt(rawD, atMin) {
+  if (!rawD || atMin == null) return rawD;
+  const atVal = (p, m) => {
+    if (!p || !p.length) return 0;
+    let v = p[0][1];
+    for (let i = 0; i < p.length; i++) {
+      if (p[i][0] <= m) v = p[i][1];
+      else break;
+    }
+    return v;
+  };
+  const cutPath = (p, m) => {
+    if (!p || !p.length) return [];
+    const out = p.filter(q => q[0] <= m);
+    if (!out.length) return [[0, p[0][1]], [Math.max(1, m), p[0][1]]];
+    if (out.length === 1) return [out[0], [Math.max(out[0][0] + 1, m), out[0][1]]];
+    return out;
+  };
+
+  const indices = {};
+  for (const k of Object.keys(rawD.indices || {})) {
+    const ix = rawD.indices[k];
+    if (!ix) continue;
+    const fo = +atVal(ix.path, atMin).toFixed(2);
+    const ltp = +(ix.open * (1 + fo / 100)).toFixed(2);
+    const pct = ix.prev ? +(((ltp / ix.prev) - 1) * 100).toFixed(2) : fo;
+    const barCnt = Math.max(2, Math.min((ix.bars || []).length, Math.floor(atMin / 5) + 1));
+    indices[k] = {
+      ...ix,
+      ltp,
+      pct,
+      from_open: fo,
+      path: cutPath(ix.path, atMin),
+      bars: (ix.bars || []).slice(0, barCnt),
+    };
+  }
+
+  const stocks = (rawD.stocks || []).map(s => {
+    const fo = +atVal(s.path, atMin).toFixed(2);
+    const trail = atMin >= 15 ? +atVal(s.path, atMin - 15).toFixed(2) : null;
+    const ltp = +(s.open * (1 + fo / 100)).toFixed(2);
+    const pct = s.prev ? +(((ltp / s.prev) - 1) * 100).toFixed(2) : fo;
+    const avgRng = s.avg_range || (s.disp && Math.abs(s.disp) > 0.05 ? Math.abs(s.from_open / s.disp) : 2.1);
+    const disp = +(fo / Math.max(0.6, avgRng)).toFixed(2);
+    const barCnt = Math.max(2, Math.min((s.bars || []).length, Math.floor(atMin / 5) + 1));
+    const ev = ((s.read || {}).ev || []).filter(e => e[0] <= atMin);
+    const lastEv = ev.length ? ev[ev.length - 1] : null;
+    const struct = lastEv
+      ? { type: s.read?.struct?.type || "BOS", dir: lastEv[1] > 0 ? "bull" : "bear", time: hm(lastEv[0]) }
+      : (atMin >= 60 ? s.read?.struct || null : null);
+    return {
+      ...s,
+      ltp,
+      pct,
+      from_open: fo,
+      disp,
+      avg_range: avgRng,
+      trail,
+      path: cutPath(s.path, atMin),
+      bars: (s.bars || []).slice(0, barCnt),
+      read: s.read ? { ...s.read, struct, ev } : null,
+      side: fo > 0 ? "bull" : "bear",
+      rank: 999,
+    };
+  });
+
+  // Primary displacement ranking at minute atMin
+  const pBull = stocks.filter(s => s.from_open > 0).sort((a, b) => b.disp - a.disp);
+  const pBear = stocks.filter(s => s.from_open <= 0).sort((a, b) => a.disp - b.disp);
+  pBull.forEach((s, i) => { s.side = "bull"; s.rank = i + 1; });
+  pBear.forEach((s, i) => { s.side = "bear"; s.rank = i + 1; });
+
+  const bySec = {};
+  stocks.forEach(s => (bySec[s.sector] = bySec[s.sector] || []).push(s));
+  const sectors = Object.entries(bySec).map(([name, v]) => ({
+    name,
+    pct: +(v.reduce((a, x) => a + x.pct, 0) / v.length).toFixed(2),
+    up: v.filter(x => x.pct > 0).length,
+    down: v.filter(x => x.pct < 0).length,
+    n: v.length,
+  })).sort((a, b) => b.pct - a.pct);
+
+  if (!LAYA_MODE) {
+    return {
+      ...rawD,
+      indices,
+      stocks,
+      bull: pBull.map(s => s.sym),
+      bear: pBear.map(s => s.sym),
+      sectors,
+    };
+  }
+
+  // Laya Intel live replay evaluation at minute atMin
+  const secPctMap = Object.fromEntries(sectors.map(x => [x.name, x.pct]));
+  const niftyPct = indices.NIFTY ? indices.NIFTY.pct : 0;
+  const pBullTop20 = new Set(pBull.slice(0, 20).map(s => s.sym));
+  const pBearTop20 = new Set(pBear.slice(0, 20).map(s => s.sym));
+
+  for (const s of stocks) {
+    const isBull = s.from_open > 0;
+    const absD = Math.abs(s.disp);
+    const st = (s.read || {}).struct;
+    const structAligned = Boolean(st && ((isBull && st.dir === "bull") || (!isBull && st.dir === "bear")));
+    const structConflict = Boolean(st && ((isBull && st.dir === "bear") || (!isBull && st.dir === "bull")));
+    const secPct = secPctMap[s.sector] || 0;
+    const secAligned = isBull ? secPct > niftyPct - 0.1 : secPct < niftyPct + 0.1;
+    const secConflict = isBull ? secPct < -0.55 : secPct > 0.55;
+    const ob = (s.read || {}).ob, fvg = (s.read || {}).fvg;
+    const zoneAligned = Boolean((ob && ((isBull && ob.dir > 0) || (!isBull && ob.dir < 0))) || (fvg && ((isBull && fvg.dir > 0) || (!isBull && fvg.dir < 0))));
+    const htfAligned = Boolean(s.laya && !s.laya.abstained);
+    const overext = absD > 2.95 || Math.abs(s.from_open) > 5.2;
+    const fresh = s.trail != null && ((isBull && s.from_open > s.trail + 0.12) || (!isBull && s.from_open < s.trail - 0.12));
+    const fading = s.trail != null && ((isBull && s.from_open < s.trail - 0.25) || (!isBull && s.from_open > s.trail + 0.25));
+    const pillars = (absD >= 0.65 ? 1 : 0) + (structAligned ? 1 : 0) + (secAligned ? 1 : 0) + (htfAligned ? 1 : 0) + (zoneAligned ? 1 : 0);
+
+    const ftLogit = -0.35 + Math.max(-0.6, Math.min(1.15, (absD - 0.5) * 0.55))
+      + (pillars >= 4 ? 1.05 : pillars === 3 ? 0.5 : -0.45)
+      + (structAligned ? 0.55 : structConflict ? -0.85 : 0)
+      + (secAligned ? 0.4 : secConflict ? -0.55 : 0)
+      + (fresh ? 0.35 : fading ? -0.55 : 0)
+      + (zoneAligned ? 0.3 : 0) - (overext ? 0.95 : 0);
+    const trLogit = -0.55 + (structConflict ? 1.15 : -0.35) + (secConflict ? 0.75 : -0.25)
+      + (overext ? 1.15 : 0) + (fading ? 0.8 : -0.25) + (pillars <= 1 ? 0.9 : pillars >= 4 ? -0.55 : 0);
+
+    const ft = Math.round(sigT(ftLogit, 0.92) * 100);
+    const tr = Math.round(sigT(trLogit, 0.92) * 100);
+    const abstained = tr >= 56 || ft < 52 || pillars <= 1 || (structConflict && !secAligned);
+    const action = abstained ? "ABSTAIN" : isBull ? (ft >= 73 && tr <= 34 ? "STRONG LONG" : "LONG") : (ft >= 73 && tr <= 34 ? "STRONG SHORT" : "SHORT");
+    const dispNorm = Math.min(1, absD / 2.6) * 100;
+    const secSc = secAligned ? 80 : secConflict ? 25 : 50;
+    const score = abstained ? +(ft * 0.25).toFixed(2) : +(ft * 0.42 + (100 - tr) * 0.25 + dispNorm * 0.21 + secSc * 0.12).toFixed(2);
+    const regime = abstained ? "Chop / Abstain" : st?.type === "CHoCH" && structAligned ? "Reversal Turn" : pillars >= 4 ? "Trend Continuation" : "Pullback Entry";
+    const rsn = abstained
+      ? `Abstain @ ${hm(atMin)}: ${structConflict ? "counter-structure" : overext ? "overextended" : fading ? "fading momentum" : secConflict ? "lagging sector" : "weak alignment"}`
+      : `${regime} @ ${hm(atMin)}: ${pillars}/5 pillars aligned${structAligned ? " · structure confirmed" : ""}${secAligned ? " · sector tailwind" : ""}`;
+
+    s.laya = {
+      action,
+      direction: abstained ? "NEUTRAL" : isBull ? "BULL" : "BEAR",
+      regime,
+      conviction: ft >= 78 && tr <= 28 ? "Institutional" : ft >= 68 ? "High" : ft >= 58 ? "Moderate" : "Low",
+      followThroughProb: ft,
+      trapRisk: tr,
+      abstained,
+      layaScore: score,
+      pillarsAligned: pillars,
+      reason: rsn,
+      primaryRank: s.rank,
+      primarySide: s.side,
+      layaRank: null,
+      rankDelta: null,
+      variation: abstained ? "ABSTAINED" : "HELD",
+    };
+  }
+
+  const lBullQ = stocks.filter(s => s.from_open > 0 && !s.laya.abstained).sort((a, b) => b.laya.layaScore - a.laya.layaScore);
+  const lBullA = stocks.filter(s => s.from_open > 0 && s.laya.abstained).sort((a, b) => b.laya.followThroughProb - a.laya.followThroughProb);
+  const lBearQ = stocks.filter(s => s.from_open <= 0 && !s.laya.abstained).sort((a, b) => b.laya.layaScore - a.laya.layaScore);
+  const lBearA = stocks.filter(s => s.from_open <= 0 && s.laya.abstained).sort((a, b) => b.laya.followThroughProb - a.laya.followThroughProb);
+  const lBull = [...lBullQ, ...lBullA];
+  const lBear = [...lBearQ, ...lBearA];
+
+  const assignLaya = (arr, side, pTop20) => arr.forEach((s, i) => {
+    const rk = i + 1, pr = s.laya.primaryRank ?? rk;
+    s.side = side; s.rank = rk; s.laya.layaRank = rk; s.laya.rankDelta = pr - rk;
+    s.laya.variation = s.laya.abstained ? "ABSTAINED" : rk <= 20 && !pTop20.has(s.sym) ? "ADDED" : pr - rk >= 3 ? "PROMOTED" : rk - pr >= 3 ? "DEMOTED" : "HELD";
+  });
+  assignLaya(lBull, "bull", pBullTop20);
+  assignLaya(lBear, "bear", pBearTop20);
+
+  const lBullSet = new Set(lBull.slice(0, 20).map(s => s.sym));
+  const lBearSet = new Set(lBear.slice(0, 20).map(s => s.sym));
+  const bullAdded = lBull.slice(0, 20).filter(s => !pBullTop20.has(s.sym));
+  const bullDropped = stocks.filter(s => pBullTop20.has(s.sym) && !lBullSet.has(s.sym)).sort((a, b) => (a.laya.primaryRank ?? 99) - (b.laya.primaryRank ?? 99));
+  const bearAdded = lBear.slice(0, 20).filter(s => !pBearTop20.has(s.sym));
+  const bearDropped = stocks.filter(s => pBearTop20.has(s.sym) && !lBearSet.has(s.sym)).sort((a, b) => (a.laya.primaryRank ?? 99) - (b.laya.primaryRank ?? 99));
+
+  return {
+    ...rawD,
+    engine: "laya",
+    indices,
+    stocks,
+    bull: lBull.map(s => s.sym),
+    bear: lBear.map(s => s.sym),
+    sectors,
+    laya_meta: {
+      model: `Laya System-1 RLCD (Replay @ ${hm(atMin)})`,
+      tempChoice: 0.85,
+      tempNoul: 0.92,
+      bullQualified: lBullQ.length,
+      bullAbstained: lBullA.length,
+      bearQualified: lBearQ.length,
+      bearAbstained: lBearA.length,
+      bullOverlapCount: 20 - bullAdded.length,
+      bearOverlapCount: 20 - bearAdded.length,
+      bullAdded: bullAdded.map(s => ({ sym: s.sym, layaRank: s.rank, primaryRank: s.laya.primaryRank, action: s.laya.action, ft: s.laya.followThroughProb, trap: s.laya.trapRisk, reason: s.laya.reason })),
+      bullDropped: bullDropped.map(s => ({ sym: s.sym, primaryRank: s.laya.primaryRank, layaRank: s.rank, action: s.laya.action, ft: s.laya.followThroughProb, trap: s.laya.trapRisk, abstained: s.laya.abstained, reason: s.laya.reason })),
+      bearAdded: bearAdded.map(s => ({ sym: s.sym, layaRank: s.rank, primaryRank: s.laya.primaryRank, action: s.laya.action, ft: s.laya.followThroughProb, trap: s.laya.trapRisk, reason: s.laya.reason })),
+      bearDropped: bearDropped.map(s => ({ sym: s.sym, primaryRank: s.laya.primaryRank, layaRank: s.rank, action: s.laya.action, ft: s.laya.followThroughProb, trap: s.laya.trapRisk, abstained: s.laya.abstained, reason: s.laya.reason })),
+    },
+  };
+}
+
+function replayBtnLabel() {
+  if (PLAY) return "⏸ Pause";
+  if (SEL_DATE === "today") return "▶ Replay today";
+  const found = HIST_DAYS.find(x => x.dateKey === SEL_DATE);
+  return `▶ Replay ${found ? found.shortLabel : SEL_DATE}`;
+}
+function updateReplayUI() {
+  const sl = $("sm-slider"), atEl = $("sm-at"), btn = $("sm-play");
+  const maxM = fullSessionMaxMin();
+  if (sl) {
+    sl.max = String(maxM);
+    sl.value = String(AT == null ? maxM : Math.min(maxM, AT));
+  }
+  if (btn) btn.textContent = replayBtnLabel();
+  if (atEl) {
+    atEl.textContent = AT == null ? (SEL_DATE === "today" ? "Now · live" : "15:30 · Close") : ("At " + hm(AT));
+  }
+}
+function stopReplay() {
+  if (PLAY) { clearInterval(PLAY); PLAY = null; }
+  updateReplayUI();
+}
+function applyReplayState() {
+  if (!RAW_D) return;
+  D = AT == null ? RAW_D : sliceSnapshotAt(RAW_D, AT);
+  updateReplayUI();
+  render(AT != null);
+}
+function smSlide() {
+  stopReplay();
+  const maxM = fullSessionMaxMin();
+  const v = +$("sm-slider").value;
+  AT = v >= maxM ? null : v;
+  applyReplayState();
+}
+function smPlay() {
+  if (PLAY) { stopReplay(); return; }
+  if (!RAW_D || !RAW_D.stocks || !RAW_D.stocks.length) return;
+  const maxM = fullSessionMaxMin();
+  if (AT == null || AT >= maxM) AT = 5;
+  $("sm-play").textContent = "⏸ Pause";
+  applyReplayState();
+  PLAY = setInterval(() => {
+    AT += 5;
+    if (AT >= maxM) {
+      AT = null;
+      stopReplay();
+    }
+    applyReplayState();
+  }, 380);
+}
+$("sm-slider").oninput = smSlide;
+$("sm-play").onclick = smPlay;
+
+function updateHistoryBadge() {
+  const badge = $("hist-badge");
+  if (!badge) return;
+  if (SEL_DATE === "today") {
+    badge.style.display = "none";
+    return;
+  }
+  const isLocked = Boolean((RAW_D && RAW_D.firestoreLocked) || window.FB_ARCHIVE?.isDateLocked(SEL_DATE));
+  badge.style.display = "inline-block";
+  badge.className = "sm-hbadge" + (isLocked ? " locked" : "");
+  badge.textContent = isLocked ? "🔒 Firestore Locked" : "Archive · Immutable";
+}
+
+async function initHistoryDropdown() {
+  try {
+    const res = await (await fetch("/api/sm/history/dates")).json();
+    HIST_DAYS = res.days || [];
+    const sel = $("day-sel");
+    if (!sel) return;
+    sel.innerHTML = `<option value="today">Today · Live (${esc(res.today?.shortLabel || "Now")})</option>` +
+      HIST_DAYS.map((d, i) => `<option value="${esc(d.dateKey)}">Prev Day ${i + 1} · ${esc(d.label)}</option>`).join("");
+    sel.value = SEL_DATE;
+  } catch (e) {}
+}
+
+async function selectDay(dateKey) {
+  stopReplay();
+  AT = null;
+  SEL_DATE = dateKey || "today";
+  const sel = $("day-sel");
+  if (sel) sel.value = SEL_DATE;
+  if (SEL_DATE === "today") {
+    LAST_FULL = 0;
+    updateHistoryBadge();
+    await load();
+    return;
+  }
+  $("live").innerHTML = `LOADING ${esc(SEL_DATE)}…`;
+  try {
+    // 1. Prefer immutable Firestore-locked archive when user is authenticated
+    let nd = null;
+    if (window.FB_ARCHIVE?.getUser()) {
+      nd = await window.FB_ARCHIVE.getLockedArchiveSnapshot(SEL_DATE, LAYA_MODE);
+    }
+    // 2. Otherwise fetch server archive and lock it into Firestore if authenticated
+    if (!nd) {
+      const ep = LAYA_MODE ? `/api/laya/sm/history?date=${encodeURIComponent(SEL_DATE)}` : `/api/sm/history?date=${encodeURIComponent(SEL_DATE)}`;
+      nd = await (await fetch(ep)).json();
+      if (nd?.archivePayload && window.FB_ARCHIVE?.getUser()) {
+        window.FB_ARCHIVE.lockArchiveInFirestore(nd.archivePayload).then(() => updateHistoryBadge()).catch(() => {});
+      }
+    }
+    if (!nd || !nd.stocks || !nd.stocks.length) {
+      $("live").textContent = "historical snapshot unavailable";
+      return;
+    }
+    RAW_D = nd;
+    D = nd;
+    PATHS = Object.fromEntries(nd.stocks.map(s => [s.sym, s.path]));
+    $("live").innerHTML = `ARCHIVE · ${esc(nd.dateLabel || SEL_DATE)} · 15:30`;
+    updateHistoryBadge();
+    updateReplayUI();
+    render(true);
+  } catch (e) {
+    $("live").textContent = "could not load historical session";
+  }
+}
+$("day-sel").onchange = e => selectDay(e.target.value);
+window.addEventListener("fb-auth-change", () => {
+  updateHistoryBadge();
+  if (SEL_DATE !== "today" && window.FB_ARCHIVE?.getUser()) {
+    selectDay(SEL_DATE);
+  }
+});
+initHistoryDropdown();
+
+function render(instant = false) {
   if (!D || !D.stocks || !D.stocks.length) return;
   G = geometry(); BY = Object.fromEntries(D.stocks.map(s => [s.sym, s]));
   $("nb").textContent = D.bull.length; $("nr").textContent = D.bear.length;
   cards(); tiles(); chips(); renderTop20(); flash();
-  animate();
+  if (instant) {
+    ANIM.from = {}; draw(); beads();
+  } else {
+    animate();
+  }
   PREV = Object.fromEntries(D.stocks.map(x => [x.sym, [x.from_open, x.disp]]));
   if (H && H.type === "stock") setH({...H});
 }
 async function load() {
+  if (SEL_DATE !== "today") return;
   try {
     const full = Date.now() - LAST_FULL > 30000;
     const ep = LAYA_MODE ? "/api/laya/sm/live" : "/api/sm/live";
@@ -715,8 +1109,11 @@ async function load() {
     if (full) { LAST_FULL = Date.now(); PATHS = Object.fromEntries(nd.stocks.map(s => [s.sym, s.path])); }
     const m = nowMin();
     nd.stocks.forEach(s => { const p = (PATHS[s.sym] = PATHS[s.sym] || []); if (p.length && p.at(-1)[0] >= m) p[p.length - 1] = [p.at(-1)[0], s.from_open]; else p.push([m, s.from_open]); s.path = p; });
+    RAW_D = nd;
+    if (AT != null) return; // keep user's active replay cursor undisturbed
     D = nd;
     $("live").innerHTML = (D.market === "open" ? '<span class="dot"></span>LIVE · ' : `MARKET ${esc(D.market).toUpperCase()} · `) + new Date(D.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"}) + (D.errors ? ' <span class="down">· retrying</span>' : "");
+    updateReplayUI();
     if (!document.querySelector("#modal[style*=flex]")) render();
   } catch (e) { $("live").textContent = "server not reachable"; }
 }
@@ -756,7 +1153,7 @@ requestAnimationFrame(fxLoop);
 let RTD = false;
 window.addEventListener("rt", e => {
   const ch = e.detail;
-  if (D && D.stocks) {
+  if (SEL_DATE === "today" && AT == null && D && D.stocks) {
     const m = nowMin();
     for (const s of D.stocks) {
       const k = ch[s.sym]; if (!k || !k.ltp || !k.prev || !k.open) continue;

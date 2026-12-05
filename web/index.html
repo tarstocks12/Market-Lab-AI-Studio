@@ -24,6 +24,12 @@ html,body{margin:0;background:#edf0f3}
 #pagenav .tab .badge{font:700 9.5px "JetBrains Mono",monospace;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.16);letter-spacing:.4px}
 #pagenav .tab:not(.active) .badge{background:#e2e8f0;color:#334155}
 #pagenav .meta{font:500 11px "JetBrains Mono",monospace;color:#6b7385}
+#pagenav .right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#auth-box{display:inline-flex;align-items:center;gap:7px}
+#auth-btn{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;color:#141a26;font:600 11.5px Inter,system-ui,sans-serif;cursor:pointer;transition:all .15s}
+#auth-btn:hover{border-color:#2563eb;color:#2563eb;background:#f8faff}
+#auth-btn.signed{border-color:#a7dcbc;background:#e8f6ee;color:#166534}
+.fb-lock-tag{font:600 10.5px "JetBrains Mono",monospace;color:#166534;background:#dcfce7;border:1px solid #86efac;border-radius:4px;padding:2px 7px}
 #boot{font:13px Inter,system-ui,sans-serif;color:#6b7487;padding:40px;text-align:center}
 @media (max-width:760px){#pagenav{flex-direction:column;align-items:flex-start;padding:8px 14px}#pagenav .meta{font-size:10px}}
 </style>
@@ -37,7 +43,12 @@ html,body{margin:0;background:#edf0f3}
     <a class="tab" id="tab-primary" href="/">Smart Money <span class="badge">PRIMARY</span></a>
     <a class="tab laya" id="tab-laya" href="/laya">Laya Intel | Smart Money <span class="badge">RLCD INTEL</span></a>
   </div>
-  <div class="meta" id="nav-meta">NSE F&amp;O · Primary Displacement Engine</div>
+  <div class="right">
+    <div class="meta" id="nav-meta">NSE F&amp;O · Primary Displacement Engine</div>
+    <div id="auth-box">
+      <button id="auth-btn" type="button" title="Sign in with Google to lock 5-day Smart Money & Laya archives immutably in Firebase Firestore">🔒 Lock 5-Day History (Sign in)</button>
+    </div>
+  </div>
 </nav>
 <div id="boot">Loading the dashboard…</div>
 <div class="section" id="smart-host"></div>
@@ -45,6 +56,7 @@ html,body{margin:0;background:#edf0f3}
 <div class="section" id="sector-host"></div>
 <div class="divider"></div>
 <div class="section" id="lab-host"></div>
+<script type="module" src="/firebase-archive.js?v=2"></script>
 <script>
 const IS_LAYA = location.pathname.startsWith("/laya") || new URLSearchParams(location.search).get("page") === "laya";
 window.__IS_LAYA = IS_LAYA;
@@ -53,6 +65,51 @@ document.getElementById(IS_LAYA ? "tab-laya" : "tab-primary").classList.add("act
 document.getElementById("nav-meta").textContent = IS_LAYA
   ? "Laya Calibrated System-1 · 5-Pillar SMC + HTF + Honest Abstain"
   : "NSE F&O · Primary Displacement & Structure Engine";
+
+function renderAuthBox(detail) {
+  const box = document.getElementById("auth-box");
+  if (!box) return;
+  if (!detail || !detail.configured) {
+    box.style.display = "none";
+    return;
+  }
+  box.style.display = "inline-flex";
+  box.textContent = "";
+  if (detail.user) {
+    const n = (detail.syncedDates || []).length;
+    const tag = document.createElement("span");
+    tag.className = "fb-lock-tag";
+    tag.title = "Previous 5 trading days are terminally locked in Firestore";
+    tag.textContent = `🔒 ${n}/5 Days Locked`;
+
+    const btn = document.createElement("button");
+    btn.id = "auth-btn";
+    btn.className = "signed";
+    btn.type = "button";
+    const name = String(detail.user.displayName || "Market Lab User");
+    btn.title = `Signed in as ${name} · Click to sign out`;
+    btn.textContent = `${name} · Sign out`;
+    btn.onclick = () => window.FB_ARCHIVE?.signOut();
+
+    box.appendChild(tag);
+    box.appendChild(btn);
+  } else {
+    const btn = document.createElement("button");
+    btn.id = "auth-btn";
+    btn.type = "button";
+    btn.title = "Sign in with Google to lock 5-day archives immutably in Firebase Firestore";
+    btn.textContent = "🔒 Lock 5-Day History (Sign in)";
+    btn.onclick = async () => {
+      btn.textContent = "Signing in…";
+      try { await window.FB_ARCHIVE?.signIn(); } catch (e) { renderAuthBox(detail); }
+    };
+    box.appendChild(btn);
+  }
+}
+window.addEventListener("fb-auth-change", e => renderAuthBox(e.detail));
+document.getElementById("auth-btn").onclick = async () => {
+  try { await window.FB_ARCHIVE?.signIn(); } catch (e) {}
+};
 
 async function mount(hostId, url, extra = {}) {
   const html = await (await fetch(url, {cache: "no-store"})).text();

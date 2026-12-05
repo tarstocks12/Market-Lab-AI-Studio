@@ -10,7 +10,10 @@
     "start": "tsx server.ts"
   },
   "dependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "eslint": "^10.16.0",
     "express": "^4.21.2",
+    "firebase": "^13.4.0",
     "tsx": "^4.19.3"
   },
   "devDependencies": {
