@@ -19,6 +19,8 @@ header .sub{color:var(--muted);font-size:11.5px}
 header .sp{flex:1}
 .live{font-size:11.5px;font-weight:700;display:flex;align-items:center;gap:6px}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--up);animation:pl 1.2s infinite}@keyframes pl{50%{opacity:.25}}
+.eod-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:4px;background:#e2e8f0;color:#334155;font-size:10.5px;font-weight:700;letter-spacing:.35px}
+.live-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:4px;background:var(--upbg);color:#166534;font-size:10.5px;font-weight:700;letter-spacing:.35px}
 header a{font-size:11.5px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 10px;color:var(--ink);text-decoration:none}
 main{padding:4px 22px 24px}
 /* index cards */
@@ -297,14 +299,19 @@ function hm(m) {
   return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
 }
 function fullSessionMaxMin() {
-  if (!RAW_D || !RAW_D.stocks || !RAW_D.stocks.length) return SEL_DATE === "today" ? nowMin() : 375;
+  if (!RAW_D || !RAW_D.stocks || !RAW_D.stocks.length) {
+    if (SEL_DATE !== "today") return 375;
+    return RAW_D && RAW_D.market !== "open" ? Math.min(375, RAW_D.lastBarMin || 375) : nowMin();
+  }
   let mx = 0;
   for (const s of RAW_D.stocks) {
     const p = s.path;
     if (p && p.length) mx = Math.max(mx, p[p.length - 1][0]);
   }
-  if (SEL_DATE !== "today") return Math.max(30, mx || 375);
-  return Math.max(15, mx || nowMin());
+  if (SEL_DATE !== "today" || RAW_D.market !== "open") {
+    return Math.min(375, Math.max(30, mx || RAW_D.lastBarMin || 375));
+  }
+  return Math.min(375, Math.max(15, mx || nowMin()));
 }
 
 // ---------- ladder chart: each bar a column of short dashes up to its close ----------
@@ -439,7 +446,13 @@ function draw() {
   });
   for (let m = 45; m < g.nm; m += 60) { const xx = g.X(m); x.beginPath(); x.moveTo(xx, g.T); x.lineTo(xx, g.B); x.stroke(); }
   [["09:15", 0], ["10:00", 45], ["11:00", 105], ["12:00", 165], ["13:00", 225], ["14:00", 285], ["15:00", 345]].forEach(([t, m]) => { if (m < g.nm - 20) x.fillText(t, g.X(m) - 14, g.Hs - 4); });
-  const tnow = AT != null ? hm(AT) : (D.historical ? "15:30" : new Date().toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit"}));
+  const isClosedSession = D.historical || D.market !== "open";
+  const eodEndMin = Math.min(375, Math.max(15, D.lastBarMin || g.nm || 375));
+  const tnow = AT != null
+    ? hm(AT)
+    : (isClosedSession
+        ? (eodEndMin >= 365 ? "15:30" : hm(eodEndMin))
+        : new Date().toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit"}));
   x.fillStyle = AT != null ? C.blue : C.ink; x.fillText(tnow, g.chartR - 18, g.Hs - 4);
   if (AT != null) {
     const px = g.X(AT);
@@ -563,14 +576,39 @@ function beads() {
   ext.forEach(s => { const b = BEADS.find(q => q.s === s); if (b) { x.strokeStyle = s.side === "bull" ? C.up : C.down; x.lineWidth = 2; x.beginPath(); x.arc(b.x, b.y, 6, 0, 7); x.stroke(); } });
   ["NIFTY", "BANKNIFTY", "SENSEX"].forEach(k => { const i = D.indices[k]; if (i) { x.fillStyle = C.ink; x.beginPath(); x.arc(X(i.from_open), ax, 3, 0, 7); x.fill(); } });
   const real = D.sectors.filter(s => s.name !== "OTHERS" && s.n >= 3), lead = real[0], lag = real.at(-1);
-  const dia = (s, el, txt, arrow) => {
-    if (!s) return; const xx = X(s.pct);
+  const lagEl = $("lagl"), leadEl = $("leadl");
+  const drawDia = (s, el, txt, arrow) => {
+    if (!s || !el) return null;
+    const xx = X(s.pct);
     x.fillStyle = C.ink; x.beginPath(); x.moveTo(xx, ax - 5); x.lineTo(xx + 5, ax); x.lineTo(xx, ax + 5); x.lineTo(xx - 5, ax); x.fill();
     x.setLineDash([2, 2]); x.strokeStyle = "#9aa2b1"; x.beginPath(); x.moveTo(xx, ax - 6); x.lineTo(xx, 14); x.stroke(); x.setLineDash([]);
-    el.style.left = Math.max(0, Math.min(W - 250, xx - 120)) + "px"; el.style.top = "0px";
+    el.style.top = "0px";
     el.innerHTML = `${txt} <b>${esc(s.name)}</b> <span class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</span> ${arrow}`;
+    return xx;
   };
-  dia(lag, $("lagl"), "LAGGING SECTOR", '<span class="down">↘</span>'); dia(lead, $("leadl"), '<span class="up">↗</span> LEADING SECTOR', "");
+  const lagX = drawDia(lag, lagEl, "LAGGING SECTOR", '<span class="down">↘</span>');
+  const leadX = drawDia(lead, leadEl, '<span class="up">↗</span> LEADING SECTOR', "");
+  if (lagX != null && leadX != null) {
+    const lagW = lagEl.offsetWidth || 195;
+    const leadW = leadEl.offsetWidth || 195;
+    const minGap = 12;
+    let lagL = Math.max(0, Math.min(W - lagW, lagX - lagW / 2));
+    let leadL = Math.max(0, Math.min(W - leadW, leadX - leadW / 2));
+    if (lagL + lagW + minGap > leadL) {
+      const mid = (lagL + lagW + leadL) / 2;
+      lagL = Math.max(0, Math.min(W - lagW - leadW - minGap, mid - lagW - minGap / 2));
+      leadL = Math.min(W - leadW, Math.max(lagL + lagW + minGap, mid + minGap / 2));
+      if (leadL + leadW > W) {
+        leadL = Math.max(0, W - leadW);
+        lagL = Math.max(0, leadL - lagW - minGap);
+      }
+    }
+    lagEl.style.left = Math.round(lagL) + "px";
+    leadEl.style.left = Math.round(leadL) + "px";
+  } else {
+    if (lagX != null) lagEl.style.left = Math.round(Math.max(0, Math.min(W - (lagEl.offsetWidth || 195), lagX - (lagEl.offsetWidth || 195) / 2))) + "px";
+    if (leadX != null) leadEl.style.left = Math.round(Math.max(0, Math.min(W - (leadEl.offsetWidth || 195), leadX - (leadEl.offsetWidth || 195) / 2))) + "px";
+  }
   $("counts").style.left = (W + 6) + "px";
 }
 
@@ -971,7 +1009,16 @@ function updateReplayUI() {
   }
   if (btn) btn.textContent = replayBtnLabel();
   if (atEl) {
-    atEl.textContent = AT == null ? (SEL_DATE === "today" ? "Now · live" : "15:30 · Close") : ("At " + hm(AT));
+    if (AT != null) {
+      atEl.textContent = "At " + hm(AT);
+    } else if (SEL_DATE !== "today") {
+      atEl.textContent = "15:30 · Close";
+    } else if (D && D.market !== "open") {
+      const endM = Math.min(375, D.lastBarMin || maxM || 375);
+      atEl.textContent = (endM >= 365 ? "15:30" : hm(endM)) + " · EOD";
+    } else {
+      atEl.textContent = "Now · live";
+    }
   }
 }
 function stopReplay() {
@@ -1029,7 +1076,9 @@ async function initHistoryDropdown() {
     HIST_DAYS = res.days || [];
     const sel = $("day-sel");
     if (!sel) return;
-    sel.innerHTML = `<option value="today">Today · Live (${esc(res.today?.shortLabel || "Now")})</option>` +
+    const todayLabel = res.today?.shortLabel || "Now";
+    const isTodayLive = res.market === "open";
+    sel.innerHTML = `<option value="today">${isTodayLive ? `Today · Live (${esc(todayLabel)})` : `EOD · ${esc(todayLabel)} (Closed)`}</option>` +
       HIST_DAYS.map((d, i) => `<option value="${esc(d.dateKey)}">Prev Day ${i + 1} · ${esc(d.label)}</option>`).join("");
     sel.value = SEL_DATE;
   } catch (e) {}
@@ -1107,16 +1156,42 @@ async function load() {
     const nd = await (await fetch(full ? ep : ep + "?paths=0")).json();
     if (!nd.stocks || !nd.stocks.length) { $("live").innerHTML = "loading the tape (about a minute)…"; return; }
     if (full) { LAST_FULL = Date.now(); PATHS = Object.fromEntries(nd.stocks.map(s => [s.sym, s.path])); }
+    const isLiveMkt = nd.market === "open";
     const m = nowMin();
-    nd.stocks.forEach(s => { const p = (PATHS[s.sym] = PATHS[s.sym] || []); if (p.length && p.at(-1)[0] >= m) p[p.length - 1] = [p.at(-1)[0], s.from_open]; else p.push([m, s.from_open]); s.path = p; });
+    nd.stocks.forEach(s => {
+      const p = (PATHS[s.sym] = PATHS[s.sym] || s.path || []);
+      if (isLiveMkt) {
+        if (p.length && p.at(-1)[0] >= m) p[p.length - 1] = [p.at(-1)[0], s.from_open];
+        else p.push([m, s.from_open]);
+      }
+      s.path = p;
+    });
     RAW_D = nd;
     if (AT != null) return; // keep user's active replay cursor undisturbed
     D = nd;
-    $("live").innerHTML = (D.market === "open" ? '<span class="dot"></span>LIVE · ' : `MARKET ${esc(D.market).toUpperCase()} · `) + new Date(D.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"}) + (D.errors ? ' <span class="down">· retrying</span>' : "");
+    const sessLbl = D.sessionLabel || new Date(D.time).toLocaleDateString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short"});
+    const istClock = new Date(D.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"});
+    const errTag = D.errors ? ' <span class="down">· retrying</span>' : "";
+    if (D.market === "open") {
+      $("live").innerHTML = `<span class="dot"></span><span class="live-pill">LIVE · ${esc(sessLbl)}</span> · ${istClock}${errTag}`;
+    } else if (D.sessionPhase === "preopen") {
+      $("live").innerHTML = `<span class="eod-pill">PRE-OPEN · EOD ${esc(sessLbl)}</span> · 15:30 IST${errTag}`;
+    } else {
+      $("live").innerHTML = `<span class="eod-pill">EOD · ${esc(sessLbl)}</span> · 15:30 IST${errTag}`;
+    }
+    const dayOpt0 = $("day-sel")?.querySelector('option[value="today"]');
+    if (dayOpt0) {
+      dayOpt0.textContent = D.market === "open" ? `Today · Live (${sessLbl})` : `EOD · ${sessLbl} (Closed)`;
+    }
     updateReplayUI();
     if (!document.querySelector("#modal[style*=flex]")) render();
   } catch (e) { $("live").textContent = "server not reachable"; }
 }
+window.addEventListener("datafeed-changed", () => {
+  LAST_FULL = 0;
+  PATHS = {};
+  if (SEL_DATE === "today") load();
+});
 // ---------- the 40 stocks in the tiles: one slow light travels each thread from 09:15 to now, then on along its connector into its tile ----------
 const FX = {t0: performance.now(), last: 0};
 function fxPoint(pts, f) {
@@ -1153,7 +1228,7 @@ requestAnimationFrame(fxLoop);
 let RTD = false;
 window.addEventListener("rt", e => {
   const ch = e.detail;
-  if (SEL_DATE === "today" && AT == null && D && D.stocks) {
+  if (SEL_DATE === "today" && AT == null && D && D.market === "open" && D.stocks) {
     const m = nowMin();
     for (const s of D.stocks) {
       const k = ch[s.sym]; if (!k || !k.ltp || !k.prev || !k.open) continue;

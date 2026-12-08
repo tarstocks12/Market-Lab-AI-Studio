@@ -511,3 +511,49 @@ export function getTodayArchivePayload() {
   const layaSnap = getLayaSmartMoneySnapshot(true);
   return buildFirestoreArchivePayload(primarySnap, layaSnap, dateKey, "live", "nse-live");
 }
+
+/**
+ * Persists the current End-of-Day Smart Money + Laya Intel snapshot into .history-cache
+ * right before a 09:15 IST next-day reset so historical 5-day archives stay accurate.
+ */
+export function archiveCurrentEodSession(dateKey: string): void {
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dateKey)) return;
+  try {
+    if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
+    const filePath = path.join(CACHE_DIR, `day_${dateKey}.json`);
+    if (fs.existsSync(filePath)) return; // Already archived — never overwrite!
+
+    const base = getSmartMoneySnapshot(true);
+    if (!base.stocks || base.stocks.length < 20) return;
+
+    const { label } = formatTradingDayLabel(dateKey);
+    const primarySnap = {
+      ...base,
+      time: `${dateKey}T10:00:00.000Z`,
+      dateKey,
+      dateLabel: label,
+      historical: true,
+      market: "archive",
+    };
+    const layaSnap = applyLayaToSnapshot(primarySnap, true, dateKey);
+    const archivePayload = buildFirestoreArchivePayload(
+      primarySnap,
+      layaSnap,
+      dateKey,
+      "locked",
+      base.datafeed === "upstox_readonly" ? "upstox-eod" : "nse-eod"
+    );
+
+    const bundle: StoredDayBundle = {
+      dateKey,
+      label,
+      primary: { ...primarySnap, archivePayload },
+      laya: { ...layaSnap, archivePayload },
+      archivePayload,
+    };
+    fs.writeFileSync(filePath, JSON.stringify(bundle), "utf8");
+    MEMORY_HISTORY.set(dateKey, bundle);
+  } catch {
+    // Non-fatal archive write failure
+  }
+}

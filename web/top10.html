@@ -1,0 +1,1051 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Top 10 | Next-Day Alerts</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+:root{
+  --bg:#edf0f3;
+  --card:#ffffff;
+  --surface:#f8fafc;
+  --ink:#141a26;
+  --muted:#5f6b7d;
+  --line:#d9dee6;
+  --line-soft:#e9edf3;
+  --up:#15803d;
+  --up-bg:#ecfdf3;
+  --up-mid:#86efac;
+  --down:#be123c;
+  --down-bg:#fff1f2;
+  --down-mid:#fda4af;
+  --accent:#0f766e;
+  --accent-soft:#f0fdfa;
+  --blue:#2563eb;
+  --gold:#9a6700;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 "Plus Jakarta Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.disp{font-family:"Barlow Condensed",sans-serif}
+.up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--muted)}
+.wrap{max-width:1440px;margin:0 auto;padding:16px 22px 36px}
+
+/* Page header & controls */
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:14px}
+.page-head h1{margin:0;font:700 24px/1.1 "Barlow Condensed",sans-serif;letter-spacing:.6px;color:var(--ink)}
+.page-sub{margin-top:3px;font-size:12.5px;color:var(--muted)}
+.session-pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--card);font:600 11.5px "JetBrains Mono",monospace;color:var(--ink);white-space:nowrap}
+.session-pill.live{border-color:var(--up-mid);background:var(--up-bg);color:var(--up)}
+.session-pill.eod{border-color:#cbd5e1;background:#f8fafc;color:#1e293b}
+
+.toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:16px}
+.t-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.seg{display:inline-flex;align-items:center;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:6px;padding:2px;gap:2px}
+.seg button{border:0;background:transparent;color:#475569;font:600 11.5px "Plus Jakarta Sans",sans-serif;padding:5px 10px;border-radius:4px;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}
+.seg button:hover{color:var(--ink)}
+.seg button.active{background:#ffffff;color:var(--ink);box-shadow:0 1px 2px rgba(15,23,42,.08)}
+.seg button.active.bull{color:var(--up)}
+.seg button.active.bear{color:var(--down)}
+
+.ctl-input,.ctl-select{font:500 12px "Plus Jakarta Sans",sans-serif;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);outline:none;transition:border-color .15s}
+.ctl-input:focus,.ctl-select:focus{border-color:var(--accent)}
+.ctl-input{width:180px}
+.btn-action{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:6px;border:1px solid #141a26;background:#141a26;color:#fff;font:600 12px "Plus Jakarta Sans",sans-serif;cursor:pointer;white-space:nowrap;transition:opacity .15s}
+.btn-action:hover{opacity:.9}
+.btn-action.secondary{background:#fff;color:var(--ink);border-color:var(--line)}
+.btn-action.secondary:hover{border-color:#94a3b8;background:#f8fafc}
+.btn-action:disabled{opacity:.55;cursor:wait}
+
+/* Section blocks */
+.sec-block{margin-top:26px}
+.sec-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.sec-head h2{margin:0;font:700 19px/1.15 "Barlow Condensed",sans-serif;letter-spacing:.5px;color:var(--ink)}
+.sec-meta{font-size:12px;color:var(--muted);margin-top:2px}
+.sec-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* 2-column side-by-side panels */
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.grid-2.single{grid-template-columns:1fr}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.panel.bull-top{border-top:2px solid var(--up)}
+.panel.bear-top{border-top:2px solid var(--down)}
+.panel.neutral-top{border-top:2px solid #334155}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line-soft);background:var(--surface)}
+.panel-head h3{margin:0;font:700 15px/1.1 "Barlow Condensed",sans-serif;letter-spacing:.5px}
+.panel-head .ph-sub{font:500 11.5px "JetBrains Mono",monospace;color:var(--muted);white-space:nowrap}
+.tbl-wrap{overflow-x:auto}
+
+/* Data tables */
+table.dt{width:100%;border-collapse:collapse;font-size:12px}
+table.dt th{text-align:right;padding:8px 10px;font:600 10.5px "JetBrains Mono",monospace;color:var(--muted);border-bottom:1px solid var(--line);background:#fafbfd;white-space:nowrap;user-select:none}
+table.dt th.l,table.dt td.l{text-align:left}
+table.dt th.sortable{cursor:pointer}
+table.dt th.sortable:hover{color:var(--ink)}
+table.dt th .s-ind{margin-left:3px;font-size:9px;opacity:.75}
+table.dt td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line-soft);vertical-align:top}
+table.dt tbody tr{cursor:pointer;transition:background .12s}
+table.dt tbody tr:hover{background:#f5f8fc}
+table.dt tbody tr:last-child td{border-bottom:0}
+
+.rk-num{font:700 12px "JetBrains Mono",monospace;display:block}
+.sc-val{font:700 13px "JetBrains Mono",monospace;color:var(--ink)}
+.sub-line{font-size:11px;color:var(--muted);margin-top:2px;line-height:1.35}
+.sym-row{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.sym-name{font:700 14px "Barlow Condensed",sans-serif;letter-spacing:.4px;color:var(--ink)}
+.sym-name:hover{color:var(--blue);text-decoration:underline}
+.tv-link{display:inline-flex;align-items:center;font:600 10px "JetBrains Mono",monospace;padding:1px 5px;border-radius:4px;border:1px solid #cbd5e1;background:#fff;color:var(--blue);text-decoration:none;line-height:1.3;transition:background .12s,color .12s,border-color .12s}
+.tv-link:hover{background:var(--blue);border-color:var(--blue);color:#fff}
+.ctx-main{font-size:11.5px;color:#1e293b;line-height:1.35}
+.ctx-sub{font:500 10.5px "JetBrains Mono",monospace;color:var(--muted);margin-top:2px}
+.outcome-hit{font:700 11px "JetBrains Mono",monospace;color:var(--up)}
+.outcome-miss{font:700 11px "JetBrains Mono",monospace;color:var(--down)}
+.disc-bull{font:700 11px "JetBrains Mono",monospace;color:var(--down);white-space:nowrap}
+.disc-bear{font:700 11px "JetBrains Mono",monospace;color:var(--up);white-space:nowrap}
+.trail-text{font:500 10.5px "JetBrains Mono",monospace;color:var(--muted);margin-top:2px;line-height:1.4;white-space:normal}
+
+/* 4-column KPI strip */
+.kpi-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.kpi .k-lbl{font-size:11.5px;font-weight:600;color:var(--muted)}
+.kpi .k-val{font:700 24px/1.15 "JetBrains Mono",monospace;margin-top:5px;color:var(--ink)}
+.kpi .k-sub{font:500 11px "JetBrains Mono",monospace;color:var(--muted);margin-top:4px}
+
+/* Empty & loading states */
+.empty-box{padding:26px 16px;text-align:center;color:var(--muted);font-size:12.5px}
+.skel-row{height:40px;background:linear-gradient(90deg,#f1f5f9 25%,#e2e8f0 50%,#f1f5f9 75%);background-size:200% 100%;animation:shimmer 1.2s infinite;border-radius:4px;margin:8px 12px}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel-row{animation:none}}
+
+/* Symbol 30D history summary strip */
+.hist-summary{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--line-soft);font-size:12px}
+.hist-summary b{font-family:"JetBrains Mono",monospace}
+
+/* Interactive Chart Modal */
+#modal{position:fixed;inset:0;background:rgba(20,26,38,.48);display:none;z-index:80;align-items:center;justify-content:center;padding:18px}
+#modal .box{background:#fff;border:1px solid var(--line);border-radius:10px;width:min(1180px,100%);max-height:92vh;overflow:auto;padding:14px 16px}
+.mh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.mh h2{margin:0;font:700 24px "Barlow Condensed",sans-serif;letter-spacing:.5px}
+.m-close{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 10px;font:600 12px "JetBrains Mono",monospace;cursor:pointer;color:var(--ink)}
+.m-close:hover{background:#f1f5f9}
+.m-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+.m-bar button{font:500 11.5px "JetBrains Mono",monospace;background:#fff;border:1px solid var(--line);border-radius:5px;padding:4px 9px;cursor:pointer;color:var(--ink)}
+.m-bar button.on{background:#eff6ff;border-color:var(--blue);color:var(--blue)}
+.mg{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;margin-top:10px}
+#mcw{position:relative;height:440px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+#mc{position:absolute;inset:0}
+#mo{position:absolute;inset:0;pointer-events:none;z-index:3}
+.lv{border:1px solid var(--line-soft);border-radius:6px;padding:10px 12px;background:var(--surface);font-size:11.5px}
+.lv h4{margin:10px 0 4px;font:700 10.5px "JetBrains Mono",monospace;color:var(--muted);letter-spacing:.5px}
+.lv h4:first-child{margin-top:0}
+.lv div{margin:2px 0;font-family:"JetBrains Mono",monospace}
+.m-note{color:var(--muted);font-size:11px;margin-top:8px}
+
+@media (max-width:1120px){
+  .grid-2{grid-template-columns:1fr}
+  .kpi-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mg{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .wrap{padding:12px 12px 28px}
+  .kpi-row{grid-template-columns:1fr}
+  .ctl-input{width:140px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page-head">
+    <div>
+      <h1>TOP 10 · NEXT-DAY ALERTS</h1>
+      <div class="page-sub" id="t10-sub">Causal multi-factor end-of-day scanner across NSE F&amp;O with 30-day walk-forward verification</div>
+    </div>
+    <div class="session-pill eod" id="t10-session">Loading session…</div>
+  </header>
+
+  <div class="toolbar">
+    <div class="t-group">
+      <div class="seg" id="mode-seg" role="group" aria-label="Scoring engine mode">
+        <button type="button" data-mode="combined" class="active">Combined Multi-Factor</button>
+        <button type="button" data-mode="laya">Laya Calibrated</button>
+        <button type="button" data-mode="smc_momentum">SMC + Momentum</button>
+      </div>
+      <div class="seg" id="dir-seg" role="group" aria-label="Direction filter">
+        <button type="button" data-dir="all" class="active">All</button>
+        <button type="button" data-dir="bull" class="bull">Bull</button>
+        <button type="button" data-dir="bear" class="bear">Bear</button>
+      </div>
+    </div>
+    <div class="t-group">
+      <input type="search" id="live-search" class="ctl-input" placeholder="Filter symbol or sector…" aria-label="Filter live alerts by symbol">
+      <select id="live-sort" class="ctl-select" aria-label="Sort live alerts">
+        <option value="score">Sort: Setup Score</option>
+        <option value="ft">Sort: Laya FT %</option>
+        <option value="vol">Sort: Vol Ratio</option>
+        <option value="rs">Sort: RS 5D</option>
+        <option value="rr">Sort: Risk/Reward</option>
+        <option value="pct">Sort: Day %</option>
+      </select>
+      <button type="button" id="btn-refresh" class="btn-action">Refresh / Re-Scan</button>
+    </div>
+  </div>
+
+  <!-- Live / EOD Next-Day Top 10 Boards -->
+  <section id="live-boards" class="grid-2">
+    <div class="panel bull-top">
+      <div class="panel-head"><h3 class="up">▲ TOP 10 BULLISH ALERTS</h3><span class="ph-sub">Loading…</span></div>
+      <div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div>
+    </div>
+    <div class="panel bear-top">
+      <div class="panel-head"><h3 class="down">▼ TOP 10 BEARISH ALERTS</h3><span class="ph-sub">Loading…</span></div>
+      <div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div>
+    </div>
+  </section>
+
+  <!-- 30-Day Walk-Forward Audit Section -->
+  <section class="sec-block" id="audit-sec">
+    <div class="sec-head">
+      <div>
+        <h2>Previous 30 Days Performance · Walk-Forward Audit Log &amp; Backtesting</h2>
+        <div class="sec-meta" id="audit-meta">Loading 30-day strictly causal walk-forward audit…</div>
+      </div>
+      <div class="sec-controls">
+        <select id="audit-date-sel" class="ctl-select" aria-label="Select audited session date"></select>
+        <input type="search" id="audit-sym-search" class="ctl-input" placeholder="30D symbol history…" aria-label="Search 30-day symbol history">
+        <button type="button" id="btn-reaudit" class="btn-action secondary">Re-Audit 30D</button>
+      </div>
+    </div>
+
+    <div class="kpi-row" id="audit-kpis">
+      <div class="kpi"><div class="k-lbl">30-Day Cumulative Win Rate</div><div class="k-val">–</div><div class="k-sub">Loading…</div></div>
+      <div class="kpi"><div class="k-lbl">Selected Day Accuracy</div><div class="k-val">–</div><div class="k-sub">Loading…</div></div>
+      <div class="kpi"><div class="k-lbl">Bullish Picks Hit Rate</div><div class="k-val">–</div><div class="k-sub">Loading…</div></div>
+      <div class="kpi"><div class="k-lbl">Bearish Picks Hit Rate</div><div class="k-val">–</div><div class="k-sub">Loading…</div></div>
+    </div>
+
+    <div id="audit-tables"></div>
+  </section>
+
+  <!-- Active & Historical Prediction Disconnect Streaks -->
+  <section class="sec-block" id="streaks-sec">
+    <div class="sec-head">
+      <div>
+        <h2>Prediction Disconnect Streaks</h2>
+        <div class="sec-meta">Consecutive closed sessions with zero skipped days where price moved strictly opposite to the predicted direction</div>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="panel neutral-top">
+        <div class="panel-head">
+          <div>
+            <h3>Active Prediction Disconnect Streaks</h3>
+            <div class="ph-sub" id="active-streak-sub">Anchored to latest closed session</div>
+          </div>
+          <select id="min-streak-sel" class="ctl-select" aria-label="Minimum consecutive disconnect days">
+            <option value="2" selected>Min Streak: ≥ 2d</option>
+            <option value="3">Min Streak: ≥ 3d</option>
+            <option value="4">Min Streak: ≥ 4d</option>
+            <option value="5">Min Streak: ≥ 5d</option>
+          </select>
+        </div>
+        <div class="tbl-wrap" id="active-streaks-wrap"></div>
+      </div>
+
+      <div class="panel neutral-top">
+        <div class="panel-head">
+          <div>
+            <h3>Historical Prediction Disconnect Streaks</h3>
+            <div class="ph-sub" id="hist-streak-sub">Anchored to prior closed session</div>
+          </div>
+          <select id="hist-offset-sel" class="ctl-select" aria-label="Historical disconnect offset"></select>
+        </div>
+        <div class="tbl-wrap" id="hist-streaks-wrap"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Interactive Lightweight Charts Modal -->
+<div id="modal">
+  <div class="box" id="mbox">
+    <div class="mh">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <h2 id="mname"></h2>
+          <a id="mtv" class="tv-link" href="#" target="_blank" rel="noopener noreferrer">TV ↗</a>
+        </div>
+        <div class="muted" id="msub" style="font-size:12px"></div>
+        <div class="mono" style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div>
+      </div>
+      <button type="button" class="m-close" id="mx">✕ Close</button>
+    </div>
+    <div class="m-bar">
+      <span id="mtfs"></span>
+      <span style="width:8px"></span>
+      <span id="mlay"></span>
+    </div>
+    <div class="mg">
+      <div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div>
+      <div class="lv" id="mlv"></div>
+    </div>
+    <div class="m-note">Scroll or pinch to zoom · drag to pan · toggle Smart Money layers above · quote refreshes every 3s</div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pc = (x, d = 2) => x == null || !isFinite(x) ? "–" : (Number(x) > 0 ? "+" : "") + Number(x).toFixed(d) + "%";
+const inr = x => x == null || !isFinite(x) ? "–" : "₹" + Number(x).toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+function getTradingViewUrl(symbol) {
+  const raw = String(symbol || "").trim().toUpperCase();
+  const tvSym = raw === "BAJAJ-AUTO" ? "BAJAJ_AUTO" : raw === "NAM-INDIA" ? "NAM_INDIA" : raw;
+  return `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(tvSym)}`;
+}
+
+const STATE = {
+  mode: "combined",
+  dir: "all",
+  liveSearch: "",
+  liveSort: "score",
+  liveData: null,
+  auditData: null,
+  selectedAuditDate: "",
+  auditSymSearch: "",
+  bullAuditSort: { col: "rank", dir: "asc" },
+  bearAuditSort: { col: "rank", dir: "asc" },
+  histSymSort: { col: "date", dir: "desc" },
+  activeStreakMin: 2,
+  activeStreakSort: { col: "streak", dir: "desc" },
+  histOffset: 1,
+  histStreakSort: { col: "streak", dir: "desc" },
+};
+
+function sortBySpec(rows, spec, getters) {
+  const fn = getters[spec.col];
+  if (!fn) return rows;
+  const mult = spec.dir === "asc" ? 1 : -1;
+  return rows.slice().sort((a, b) => {
+    const va = fn(a), vb = fn(b);
+    if (typeof va === "string" || typeof vb === "string") {
+      return String(va).localeCompare(String(vb)) * mult;
+    }
+    return ((va ?? 0) - (vb ?? 0)) * mult;
+  });
+}
+
+function sortArrow(spec, col) {
+  if (spec.col !== col) return '<span class="s-ind">⇅</span>';
+  return `<span class="s-ind">${spec.dir === "asc" ? "▲" : "▼"}</span>`;
+}
+
+function toggleSort(spec, col, defaultDir = "desc") {
+  if (spec.col === col) {
+    spec.dir = spec.dir === "asc" ? "desc" : "asc";
+  } else {
+    spec.col = col;
+    spec.dir = defaultDir;
+  }
+}
+
+// ==================== LIVE TOP 10 RENDERING ====================
+
+function sortLiveAlerts(list) {
+  const k = STATE.liveSort;
+  return list.slice().sort((a, b) => {
+    if (k === "ft") return b.followThroughProb - a.followThroughProb;
+    if (k === "vol") return b.volRatio - a.volRatio;
+    if (k === "rs") return Math.abs(b.rs5d) - Math.abs(a.rs5d);
+    if (k === "rr") return b.riskReward - a.riskReward;
+    if (k === "pct") return Math.abs(b.dayPct) - Math.abs(a.dayPct);
+    return b.setupScore - a.setupScore;
+  });
+}
+
+function filterLiveAlerts(list) {
+  const q = STATE.liveSearch.trim().toUpperCase();
+  const filtered = q
+    ? list.filter(a => a.sym.includes(q) || a.name.toUpperCase().includes(q) || a.sector.toUpperCase().includes(q))
+    : list;
+  return sortLiveAlerts(filtered);
+}
+
+function renderAlertTable(alerts, side) {
+  const isBull = side === "bull";
+  const rows = filterLiveAlerts(alerts || []);
+  const headColor = isBull ? "up" : "down";
+  const title = isBull ? "▲ TOP 10 BULLISH ALERTS" : "▼ TOP 10 BEARISH ALERTS";
+  const sub = `${rows.length} shown · strict causal next-day setups`;
+
+  if (!rows.length) {
+    return `<div class="panel ${isBull ? "bull-top" : "bear-top"}">
+      <div class="panel-head"><h3 class="${headColor}">${title}</h3><span class="ph-sub">${sub}</span></div>
+      <div class="empty-box">No ${isBull ? "bullish" : "bearish"} alerts match the current filter.</div>
+    </div>`;
+  }
+
+  const body = rows.map(a => {
+    const tvUrl = getTradingViewUrl(a.sym);
+    const pctCls = a.dayPct >= 0 ? "up" : "down";
+    const ftCls = a.followThroughProb >= 68 ? "up" : "";
+    const trapCls = a.trapRisk >= 42 ? "down" : "muted";
+    return `<tr data-chart-sym="${esc(a.sym)}">
+      <td class="l">
+        <span class="rk-num ${headColor}">#${String(a.rank).padStart(2, "0")} · <span class="sc-val">${a.setupScore.toFixed(1)}</span></span>
+        <div class="sub-line">${esc(a.regime)} · ${esc(a.conviction)}</div>
+      </td>
+      <td class="l">
+        <div class="sym-row">
+          <span class="sym-name">${esc(a.sym)}</span>
+          <a class="tv-link" href="${tvUrl}" target="_blank" rel="noopener noreferrer" title="Open NSE:${esc(a.sym)} on TradingView">TV ↗</a>
+        </div>
+        <div class="sub-line mono">${inr(a.ltp)} · <span class="${pctCls}">${pc(a.dayPct)}</span> · RVOL ${a.volRatio.toFixed(2)}x</div>
+      </td>
+      <td class="l">
+        <div class="ctx-main">${esc(a.signalSummary)}</div>
+        <div class="ctx-sub">${esc(a.sector)}${a.smcZone ? ` · ${esc(a.smcZone)}` : ""} · RSI ${a.rsi14.toFixed(0)} · RS21 ${pc(a.rs21d, 1)}</div>
+      </td>
+      <td>
+        <div class="mono"><b class="${ftCls}">FT ${a.followThroughProb}%</b> <span class="${trapCls}">/ Trap ${a.trapRisk}%</span></div>
+        <div class="sub-line mono">SL ${inr(a.stopLoss)} · Tgt ${inr(a.targetPrice)} (${a.riskReward.toFixed(1)}R)</div>
+      </td>
+      <td class="mono" style="white-space:nowrap">
+        <div>${esc(a.signalDate)}</div>
+        <div class="sub-line">${esc(a.triggerTime)}</div>
+      </td>
+    </tr>`;
+  }).join("");
+
+  return `<div class="panel ${isBull ? "bull-top" : "bear-top"}">
+    <div class="panel-head"><h3 class="${headColor}">${title}</h3><span class="ph-sub">${sub}</span></div>
+    <div class="tbl-wrap">
+      <table class="dt">
+        <thead>
+          <tr>
+            <th class="l"># / Score</th>
+            <th class="l">Symbol · LTP · RVOL</th>
+            <th class="l">Signal Context</th>
+            <th>Laya FT/Trap · SL/Tgt</th>
+            <th>Trigger</th>
+          </tr>
+        </thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+function renderLiveBoards() {
+  const d = STATE.liveData;
+  const host = $("live-boards");
+  if (!d) return;
+
+  const pill = $("t10-session");
+  pill.textContent = d.forecastLabel;
+  pill.className = "session-pill " + (d.market === "open" ? "live" : "eod");
+
+  $("t10-sub").textContent =
+    `${d.universeScanned} NSE F&O stocks scanned · ${d.qualifiedBull} bull / ${d.qualifiedBear} bear qualified · ${d.abstainedCount} abstained · Feed: ${d.datafeed === "upstox_readonly" ? "Upstox Read-Only" : "Yahoo Finance"}`;
+
+  const showBull = STATE.dir === "all" || STATE.dir === "bull";
+  const showBear = STATE.dir === "all" || STATE.dir === "bear";
+  host.className = showBull && showBear ? "grid-2" : "grid-2 single";
+  host.innerHTML = (showBull ? renderAlertTable(d.bullAlerts, "bull") : "") + (showBear ? renderAlertTable(d.bearAlerts, "bear") : "");
+  bindChartClicks(host);
+}
+
+// ==================== 30-DAY WALK-FORWARD AUDIT RENDERING ====================
+
+function renderAuditSection() {
+  const d = STATE.auditData;
+  if (!d) return;
+  const s = d.summary;
+  const logs = d.dailyLogs || [];
+
+  $("audit-meta").textContent =
+    `${s.sessionsAudited} sessions audited · ${s.symbolsUniverse} symbols · avg ${s.avgAbstainedPerDay} abstained/day · strictly causal D[k-1] → D[k] verification`;
+
+  const dateSel = $("audit-date-sel");
+  if (!STATE.selectedAuditDate || !logs.some(l => l.date === STATE.selectedAuditDate)) {
+    STATE.selectedAuditDate = logs[0]?.date || "";
+  }
+  dateSel.innerHTML = logs.map(l =>
+    `<option value="${esc(l.date)}">Signal ${esc(l.signalDate)} → Outcome ${esc(l.date)} (${l.dayAccuracy.toFixed(0)}%)</option>`
+  ).join("");
+  dateSel.value = STATE.selectedAuditDate;
+
+  const selLog = logs.find(l => l.date === STATE.selectedAuditDate) || logs[0] || null;
+
+  // 4 Summary KPI Cards
+  const kpiWrap = $("audit-kpis");
+  kpiWrap.innerHTML = `
+    <div class="kpi">
+      <div class="k-lbl">30-Day Cumulative Win Rate</div>
+      <div class="k-val ${s.cumulativeWinRate >= 50 ? "up" : "down"}">${s.cumulativeWinRate.toFixed(1)}%</div>
+      <div class="k-sub">${s.cumulativeHits}/${s.cumulativeTotal} hits · Avg Dir ${pc(s.cumulativeAvgDirPnl)}</div>
+    </div>
+    <div class="kpi">
+      <div class="k-lbl">Selected Day Accuracy</div>
+      <div class="k-val ${selLog && selLog.dayAccuracy >= 50 ? "up" : "down"}">${selLog ? selLog.dayAccuracy.toFixed(1) + "%" : "–"}</div>
+      <div class="k-sub">${selLog ? `${selLog.totalHits}/${selLog.totalPicks} hits · Avg Dir ${pc(selLog.dayAvgDirPnl)}` : "No session selected"}</div>
+    </div>
+    <div class="kpi">
+      <div class="k-lbl">Bullish Picks Hit Rate</div>
+      <div class="k-val ${s.bullWinRate >= 50 ? "up" : "down"}">${s.bullWinRate.toFixed(1)}%</div>
+      <div class="k-sub">${s.bullHits}/${s.bullTotal} hits · Avg ${pc(s.bullAvgPnl)}</div>
+    </div>
+    <div class="kpi">
+      <div class="k-lbl">Bearish Picks Hit Rate</div>
+      <div class="k-val ${s.bearWinRate >= 50 ? "up" : "down"}">${s.bearWinRate.toFixed(1)}%</div>
+      <div class="k-sub">${s.bearHits}/${s.bearTotal} hits · Avg ${pc(s.bearAvgPnl)}</div>
+    </div>
+  `;
+
+  const host = $("audit-tables");
+  const q = STATE.auditSymSearch.trim().toUpperCase();
+
+  if (q) {
+    renderSymbol30DHistory(host, logs, q);
+  } else {
+    renderSelectedDayAuditTables(host, selLog);
+  }
+}
+
+function renderAuditPickTable(picks, side, sortSpec, tableId, hits, total, hitRate) {
+  const isBull = side === "bull";
+  const getters = {
+    rank: r => r.rank,
+    sym: r => r.sym,
+    score: r => r.setupScore,
+    outcome: r => r.actualOutcome ? 1 : 0,
+    pnl: r => r.pnlPercent,
+  };
+  const sorted = sortBySpec(picks || [], sortSpec, getters);
+
+  const body = sorted.length
+    ? sorted.map(p => `<tr data-chart-sym="${esc(p.sym)}">
+        <td class="l mono" style="width:40px">${String(p.rank).padStart(2, "0")}</td>
+        <td class="l">
+          <div class="sym-row">
+            <span class="sym-name">${esc(p.sym)}</span>
+            <a class="tv-link" href="${getTradingViewUrl(p.sym)}" target="_blank" rel="noopener noreferrer">TV ↗</a>
+            <span class="sub-line" style="margin:0">· ${esc(p.regime)}</span>
+          </div>
+          <div class="ctx-sub">${esc(p.signalSummary)} · FT ${p.followThroughProb}% / Trap ${p.trapRisk}%</div>
+        </td>
+        <td class="mono" style="font-weight:700">${p.setupScore.toFixed(1)}</td>
+        <td><span class="${p.actualOutcome ? "outcome-hit" : "outcome-miss"}">${p.actualOutcome ? "HIT" : "MISS"}</span></td>
+        <td class="mono">
+          <div class="${p.pnlPercent >= 0 ? "up" : "down"}" style="font-weight:700">${pc(p.pnlPercent)}</div>
+          <div class="sub-line">${inr(p.entryClose)} → ${inr(p.outcomeClose)}</div>
+        </td>
+      </tr>`).join("")
+    : `<tr><td colspan="5"><div class="empty-box">No verified ${isBull ? "bullish" : "bearish"} picks for this session.</div></td></tr>`;
+
+  return `<div class="panel ${isBull ? "bull-top" : "bear-top"}">
+    <div class="panel-head">
+      <h3 class="${isBull ? "up" : "down"}">${isBull ? "Verified Bullish Picks" : "Verified Bearish Picks"}</h3>
+      <span class="ph-sub">${hits}/${total} hit · ${hitRate.toFixed(1)}%</span>
+    </div>
+    <div class="tbl-wrap">
+      <table class="dt" data-sort-table="${tableId}">
+        <thead>
+          <tr>
+            <th class="l sortable" data-col="rank">#${sortArrow(sortSpec, "rank")}</th>
+            <th class="l sortable" data-col="sym">Symbol &amp; Snapshot${sortArrow(sortSpec, "sym")}</th>
+            <th class="sortable" data-col="score">Score${sortArrow(sortSpec, "score")}</th>
+            <th class="sortable" data-col="outcome">Outcome${sortArrow(sortSpec, "outcome")}</th>
+            <th class="sortable" data-col="pnl">Actual %${sortArrow(sortSpec, "pnl")}</th>
+          </tr>
+        </thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+function renderSelectedDayAuditTables(host, selLog) {
+  if (!selLog) {
+    host.innerHTML = `<div class="panel"><div class="empty-box">No closed trading sessions available for walk-forward audit yet.</div></div>`;
+    return;
+  }
+  host.innerHTML = `<div class="grid-2">
+    ${renderAuditPickTable(selLog.bullPicks, "bull", STATE.bullAuditSort, "bullAudit", selLog.bullHits, selLog.bullTotal, selLog.bullHitRate)}
+    ${renderAuditPickTable(selLog.bearPicks, "bear", STATE.bearAuditSort, "bearAudit", selLog.bearHits, selLog.bearTotal, selLog.bearHitRate)}
+  </div>`;
+  bindChartClicks(host);
+  bindTableSorts(host);
+}
+
+function renderSymbol30DHistory(host, logs, query) {
+  const matches = [];
+  for (const log of logs) {
+    for (const p of log.bullPicks) {
+      if (p.sym.includes(query) || p.name.toUpperCase().includes(query)) {
+        matches.push({ ...p, date: log.date, signalDate: log.signalDate });
+      }
+    }
+    for (const p of log.bearPicks) {
+      if (p.sym.includes(query) || p.name.toUpperCase().includes(query)) {
+        matches.push({ ...p, date: log.date, signalDate: log.signalDate });
+      }
+    }
+  }
+
+  const hits = matches.filter(m => m.actualOutcome).length;
+  const hitRate = matches.length ? (hits / matches.length) * 100 : 0;
+  const avgDir = matches.length ? matches.reduce((a, m) => a + m.directionalPnl, 0) / matches.length : 0;
+
+  const getters = {
+    date: r => r.date,
+    sym: r => r.sym,
+    dir: r => r.direction,
+    score: r => r.setupScore,
+    outcome: r => r.actualOutcome ? 1 : 0,
+    pnl: r => r.pnlPercent,
+    dirPnl: r => r.directionalPnl,
+  };
+  const sorted = sortBySpec(matches, STATE.histSymSort, getters);
+
+  const body = sorted.length
+    ? sorted.map(r => `<tr data-chart-sym="${esc(r.sym)}">
+        <td class="l mono" style="white-space:nowrap">${esc(r.signalDate)} → ${esc(r.date)}</td>
+        <td class="l">
+          <div class="sym-row">
+            <span class="sym-name">${esc(r.sym)}</span>
+            <a class="tv-link" href="${getTradingViewUrl(r.sym)}" target="_blank" rel="noopener noreferrer">TV ↗</a>
+          </div>
+          <div class="sub-line">${esc(r.sector)}</div>
+        </td>
+        <td class="l">
+          <div class="${r.direction === "BULL" ? "up" : "down"}" style="font-weight:700">${r.direction} #${String(r.rank).padStart(2, "0")} · ${esc(r.regime)}</div>
+          <div class="ctx-sub">${esc(r.signalSummary)}</div>
+        </td>
+        <td class="mono" style="font-weight:700">${r.setupScore.toFixed(1)}</td>
+        <td><span class="${r.actualOutcome ? "outcome-hit" : "outcome-miss"}">${r.actualOutcome ? "HIT" : "MISS"}</span></td>
+        <td class="mono">
+          <div class="${r.pnlPercent >= 0 ? "up" : "down"}">${pc(r.pnlPercent)}</div>
+          <div class="sub-line">${inr(r.entryClose)} → ${inr(r.outcomeClose)}</div>
+        </td>
+        <td class="mono ${r.directionalPnl >= 0 ? "up" : "down"}" style="font-weight:700">${pc(r.directionalPnl)}</td>
+      </tr>`).join("")
+    : `<tr><td colspan="7"><div class="empty-box">No Top 10 signals found for "${esc(query)}" across the audited 30-day window.</div></td></tr>`;
+
+  host.innerHTML = `<div class="panel neutral-top">
+    <div class="panel-head">
+      <h3>30-Day Signal History · "${esc(query)}"</h3>
+      <span class="ph-sub">${matches.length} appearances across ${logs.length} sessions</span>
+    </div>
+    <div class="hist-summary">
+      <span>Matches: <b>${matches.length}</b></span>
+      <span>Hits: <b class="${hitRate >= 50 ? "up" : "down"}">${hits}/${matches.length} (${hitRate.toFixed(1)}%)</b></span>
+      <span>Avg Directional PnL: <b class="${avgDir >= 0 ? "up" : "down"}">${pc(avgDir)}</b></span>
+    </div>
+    <div class="tbl-wrap">
+      <table class="dt" data-sort-table="histSym">
+        <thead>
+          <tr>
+            <th class="l sortable" data-col="date">Signal → Outcome${sortArrow(STATE.histSymSort, "date")}</th>
+            <th class="l sortable" data-col="sym">Symbol${sortArrow(STATE.histSymSort, "sym")}</th>
+            <th class="l sortable" data-col="dir">Direction &amp; Snapshot${sortArrow(STATE.histSymSort, "dir")}</th>
+            <th class="sortable" data-col="score">Score${sortArrow(STATE.histSymSort, "score")}</th>
+            <th class="sortable" data-col="outcome">Result${sortArrow(STATE.histSymSort, "outcome")}</th>
+            <th class="sortable" data-col="pnl">Actual %${sortArrow(STATE.histSymSort, "pnl")}</th>
+            <th class="sortable" data-col="dirPnl">Dir PnL${sortArrow(STATE.histSymSort, "dirPnl")}</th>
+          </tr>
+        </thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>
+  </div>`;
+  bindChartClicks(host);
+  bindTableSorts(host);
+}
+
+// ==================== DISCONNECT STREAKS RENDERING ====================
+
+function renderStreakTable(rows, sortSpec, tableId, emptyMsg) {
+  const getters = {
+    sym: r => r.sym,
+    disc: r => r.disconnectTag,
+    streak: r => r.streak,
+    cumPnl: r => r.cumPnl,
+  };
+  const sorted = sortBySpec(rows || [], sortSpec, getters);
+
+  if (!sorted.length) {
+    return `<div class="empty-box">${esc(emptyMsg)}</div>`;
+  }
+
+  const body = sorted.map(r => {
+    const trail = r.dayTrail
+      .map(d => `${esc(d.shortDate)} (${pc(d.pnlPercent, 1)})`)
+      .join(" · ");
+    const discCls = r.direction === "BULL" ? "disc-bull" : "disc-bear";
+    const cumCls = r.cumPnl >= 0 ? "up" : "down";
+    return `<tr data-chart-sym="${esc(r.sym)}">
+      <td class="l">
+        <div class="sym-row">
+          <span class="sym-name">${esc(r.sym)}</span>
+          <a class="tv-link" href="${getTradingViewUrl(r.sym)}" target="_blank" rel="noopener noreferrer">TV ↗</a>
+          <span class="sub-line" style="margin:0">· ${esc(r.sector)}</span>
+        </div>
+        <div class="trail-text">${trail}</div>
+      </td>
+      <td class="l"><span class="${discCls}">${esc(r.disconnectTag)}</span></td>
+      <td class="mono" style="font-weight:700">${r.streak}d</td>
+      <td class="mono ${cumCls}" style="font-weight:700">${pc(r.cumPnl)}</td>
+    </tr>`;
+  }).join("");
+
+  return `<table class="dt" data-sort-table="${tableId}">
+    <thead>
+      <tr>
+        <th class="l sortable" data-col="sym">Symbol &amp; Day Trail${sortArrow(sortSpec, "sym")}</th>
+        <th class="l sortable" data-col="disc">Disconnect${sortArrow(sortSpec, "disc")}</th>
+        <th class="sortable" data-col="streak">Streak${sortArrow(sortSpec, "streak")}</th>
+        <th class="sortable" data-col="cumPnl">Cum. PnL${sortArrow(sortSpec, "cumPnl")}</th>
+      </tr>
+    </thead>
+    <tbody>${body}</tbody>
+  </table>`;
+}
+
+function renderDisconnectStreaks() {
+  const d = STATE.auditData?.disconnects;
+  if (!d) return;
+
+  $("active-streak-sub").textContent = d.anchorDate
+    ? `Anchored to latest closed session: ${d.anchorDate} (${d.anchorLabel})`
+    : "No closed sessions yet";
+
+  const activeRows = (d.activeStreaks || []).filter(r => r.streak >= STATE.activeStreakMin);
+  const activeWrap = $("active-streaks-wrap");
+  activeWrap.innerHTML = renderStreakTable(
+    activeRows,
+    STATE.activeStreakSort,
+    "activeStreaks",
+    `No active disconnect streaks ≥ ${STATE.activeStreakMin} consecutive trading days on ${d.anchorDate || "latest session"}.`
+  );
+  bindChartClicks(activeWrap);
+  bindTableSorts(activeWrap);
+
+  const offSel = $("hist-offset-sel");
+  const buckets = d.historicalOffsets || [];
+  if (!buckets.some(b => b.offset === STATE.histOffset)) {
+    STATE.histOffset = buckets[0]?.offset || 1;
+  }
+  offSel.innerHTML = buckets.map(b => `<option value="${b.offset}">${esc(b.label)}</option>`).join("");
+  offSel.value = String(STATE.histOffset);
+
+  const bucket = buckets.find(b => b.offset === STATE.histOffset) || null;
+  $("hist-streak-sub").textContent = bucket
+    ? `Anchored to ${bucket.anchorDate} (${bucket.anchorLabel}) · ${bucket.offset}d ago`
+    : "No historical offsets available";
+
+  const histRows = (bucket?.streaks || []).filter(r => r.streak >= STATE.activeStreakMin);
+  const histWrap = $("hist-streaks-wrap");
+  histWrap.innerHTML = renderStreakTable(
+    histRows,
+    STATE.histStreakSort,
+    "histStreaks",
+    `No historical disconnect streaks ≥ ${STATE.activeStreakMin} consecutive trading days anchored at ${bucket?.anchorDate || "selected offset"}.`
+  );
+  bindChartClicks(histWrap);
+  bindTableSorts(histWrap);
+}
+
+// ==================== SHARED EVENT BINDINGS ====================
+
+function bindChartClicks(container) {
+  container.querySelectorAll("tr[data-chart-sym]").forEach(tr => {
+    tr.onclick = e => {
+      if (e.target.closest(".tv-link")) return;
+      openChart(tr.dataset.chartSym);
+    };
+  });
+}
+
+function bindTableSorts(container) {
+  container.querySelectorAll("table[data-sort-table]").forEach(tbl => {
+    const id = tbl.dataset.sortTable;
+    tbl.querySelectorAll("th.sortable").forEach(th => {
+      th.onclick = () => {
+        const col = th.dataset.col;
+        if (id === "bullAudit") { toggleSort(STATE.bullAuditSort, col, col === "rank" || col === "sym" ? "asc" : "desc"); renderAuditSection(); }
+        else if (id === "bearAudit") { toggleSort(STATE.bearAuditSort, col, col === "rank" || col === "sym" ? "asc" : "desc"); renderAuditSection(); }
+        else if (id === "histSym") { toggleSort(STATE.histSymSort, col, col === "sym" ? "asc" : "desc"); renderAuditSection(); }
+        else if (id === "activeStreaks") { toggleSort(STATE.activeStreakSort, col, col === "sym" ? "asc" : "desc"); renderDisconnectStreaks(); }
+        else if (id === "histStreaks") { toggleSort(STATE.histStreakSort, col, col === "sym" ? "asc" : "desc"); renderDisconnectStreaks(); }
+      };
+    });
+  });
+}
+
+// ==================== DATA FETCHING ====================
+
+async function fetchLiveTop10() {
+  const btn = $("btn-refresh");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/api/top10/live?mode=${encodeURIComponent(STATE.mode)}`);
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    STATE.liveData = data;
+    renderLiveBoards();
+  } catch (e) {
+    $("live-boards").innerHTML = `<div class="panel"><div class="empty-box down">Could not load Top 10 alerts: ${esc(e.message || e)}</div></div>`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+let auditHydrateTimer = null;
+async function fetchAudit30D(force = false) {
+  if (auditHydrateTimer) {
+    clearTimeout(auditHydrateTimer);
+    auditHydrateTimer = null;
+  }
+  const btn = $("btn-reaudit");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Auditing…";
+  }
+  try {
+    const res = await fetch(`/api/top10/audit?mode=${encodeURIComponent(STATE.mode)}${force ? "&force=1" : ""}`);
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    STATE.auditData = data;
+    renderAuditSection();
+    renderDisconnectStreaks();
+    if (data.historyDepth && data.historyDepth.hydrating) {
+      auditHydrateTimer = setTimeout(() => fetchAudit30D(false), 12000);
+    }
+  } catch (e) {
+    $("audit-tables").innerHTML = `<div class="panel"><div class="empty-box down">Walk-forward audit failed: ${esc(e.message || e)}</div></div>`;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Re-Audit 30D";
+    }
+  }
+}
+
+// Control handlers
+$("mode-seg").onclick = e => {
+  const b = e.target.closest("button[data-mode]");
+  if (!b || b.dataset.mode === STATE.mode) return;
+  STATE.mode = b.dataset.mode;
+  $("mode-seg").querySelectorAll("button").forEach(x => x.classList.toggle("active", x.dataset.mode === STATE.mode));
+  fetchLiveTop10();
+  fetchAudit30D(false);
+};
+
+$("dir-seg").onclick = e => {
+  const b = e.target.closest("button[data-dir]");
+  if (!b) return;
+  STATE.dir = b.dataset.dir;
+  $("dir-seg").querySelectorAll("button").forEach(x => x.classList.toggle("active", x.dataset.dir === STATE.dir));
+  renderLiveBoards();
+};
+
+$("live-search").oninput = e => { STATE.liveSearch = e.target.value; renderLiveBoards(); };
+$("live-sort").onchange = e => { STATE.liveSort = e.target.value; renderLiveBoards(); };
+$("btn-refresh").onclick = () => fetchLiveTop10();
+$("audit-date-sel").onchange = e => { STATE.selectedAuditDate = e.target.value; renderAuditSection(); };
+$("audit-sym-search").oninput = e => { STATE.auditSymSearch = e.target.value; renderAuditSection(); };
+$("btn-reaudit").onclick = () => fetchAudit30D(true);
+$("min-streak-sel").onchange = e => { STATE.activeStreakMin = Number(e.target.value) || 2; renderDisconnectStreaks(); };
+$("hist-offset-sel").onchange = e => { STATE.histOffset = Number(e.target.value) || 1; renderDisconnectStreaks(); };
+
+window.addEventListener("datafeed-changed", () => {
+  fetchLiveTop10();
+  fetchAudit30D(true);
+});
+
+// ==================== INTERACTIVE CHART MODAL (LIGHTWEIGHT CHARTS) ====================
+
+let MC = null, MS = null, MV = null, MD = null, MTF = "1d", MSYM = null, MQ = null;
+const LAY = { ob: true, fvg: true, structure: true, liquidity: true, vwap: true };
+let PLINES = [];
+
+function openChart(sym) {
+  MSYM = String(sym || "").toUpperCase();
+  MTF = "1d";
+  $("modal").style.display = "flex";
+  $("mtv").href = getTradingViewUrl(MSYM);
+  loadChart();
+  clearInterval(MQ);
+  MQ = setInterval(pollQuote, 3000);
+}
+
+function closeChart() {
+  $("modal").style.display = "none";
+  clearInterval(MQ);
+}
+
+$("mx").onclick = closeChart;
+$("modal").onclick = e => { if (e.target.id === "modal") closeChart(); };
+window.addEventListener("keydown", e => { if (e.key === "Escape" && $("modal").style.display === "flex") closeChart(); });
+
+function renderModalBar() {
+  $("mtfs").innerHTML = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["60m", "1H"], ["1d", "D"]]
+    .map(([k, l]) => `<button type="button" data-tf="${k}" class="${k === MTF ? "on" : ""}">${l}</button>`).join(" ");
+  $("mlay").innerHTML = [["ob", "Order block"], ["fvg", "FVG"], ["structure", "Structure"], ["liquidity", "Liquidity"], ["vwap", "VWAP"]]
+    .map(([k, l]) => `<button type="button" data-l="${k}" class="${LAY[k] ? "on" : ""}">${l}</button>`).join(" ");
+}
+
+$("mtfs").onclick = e => { if (e.target.dataset.tf) { MTF = e.target.dataset.tf; loadChart(); } };
+$("mlay").onclick = e => { const k = e.target.dataset.l; if (k) { LAY[k] = !LAY[k]; renderModalBar(); applyLayers(); } };
+
+function setPriceHeader(ltp, prev) {
+  if (ltp == null) return;
+  const p = prev ? ((ltp / prev) - 1) * 100 : null;
+  $("mprice").innerHTML = `${inr(ltp)} · <span class="${p >= 0 ? "up" : "down"}">${pc(p)}</span>`;
+}
+
+async function loadChart() {
+  renderModalBar();
+  const alertMatch = [...(STATE.liveData?.bullAlerts || []), ...(STATE.liveData?.bearAlerts || [])].find(x => x.sym === MSYM);
+  $("mname").textContent = MSYM;
+  $("msub").textContent = alertMatch
+    ? `${alertMatch.sector} · ${alertMatch.direction} #${alertMatch.rank} · Score ${alertMatch.setupScore.toFixed(1)} · ${alertMatch.regime}`
+    : "NSE Equity · Smart Money Chart";
+  $("mlv").innerHTML = '<div class="muted">Loading chart…</div>';
+
+  try {
+    const d = await (await fetch(`/api/sm/chart?sym=${encodeURIComponent(MSYM)}&tf=${MTF}`)).json();
+    if (d.error) { $("mlv").innerHTML = `<div class="down">${esc(d.error)}</div>`; return; }
+    MD = d;
+    if (!MC) {
+      MC = LightweightCharts.createChart($("mc"), {
+        layout: { background: { color: "#ffffff" }, textColor: "#5f6b7d", fontFamily: "JetBrains Mono", fontSize: 11 },
+        grid: { vertLines: { color: "#f1f5f9" }, horzLines: { color: "#f1f5f9" } },
+        timeScale: { timeVisible: true, borderColor: "#d9dee6", rightOffset: 6 },
+        rightPriceScale: { borderColor: "#d9dee6" },
+        crosshair: { mode: 0 },
+        localization: {
+          timeFormatter: t => new Date(t * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }),
+        },
+      });
+      MS = MC.addCandlestickSeries({ upColor: "#15803d", downColor: "#be123c", borderVisible: false, wickUpColor: "#15803d", wickDownColor: "#be123c" });
+      MV = MC.addLineSeries({ color: "#2563eb", lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+      new ResizeObserver(() => MC.applyOptions({ width: $("mc").clientWidth, height: $("mc").clientHeight })).observe($("mc"));
+      requestAnimationFrame(drawOverlay);
+    }
+    MS.setData((d.candles || []).map(({ volume, ...c }) => c));
+    MS.priceScale().applyOptions({ autoScale: true });
+    const n = (d.candles || []).length;
+    const vis = { "1m": 180, "5m": 140, "15m": 120, "60m": 110, "1d": 160 }[MTF] || 140;
+    MC.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - vis), to: n + 6 });
+    setPriceHeader(d.ltp, d.prev);
+    applyLayers();
+    renderLevels(alertMatch);
+  } catch (e) {
+    $("mlv").innerHTML = `<div class="down">Chart load error: ${esc(e.message || e)}</div>`;
+  }
+}
+
+function applyLayers() {
+  if (!MD || !MS) return;
+  PLINES.forEach(pl => { try { MS.removePriceLine(pl); } catch {} });
+  PLINES = [];
+  const rd = MD.read || {};
+  MV.setData(LAY.vwap && rd.chart?.vwap ? rd.chart.vwap : []);
+  if (LAY.structure && rd.chart?.events) {
+    MS.setMarkers(rd.chart.events.map(ev => ({
+      time: ev.time,
+      position: ev.dir === "bull" ? "belowBar" : "aboveBar",
+      color: ev.type === "CHoCH" ? "#9a6700" : ev.dir === "bull" ? "#15803d" : "#be123c",
+      shape: ev.dir === "bull" ? "arrowUp" : "arrowDown",
+      text: ev.type,
+    })));
+  } else {
+    MS.setMarkers([]);
+  }
+  if (LAY.liquidity && rd.liquidity) {
+    const lq = rd.liquidity;
+    if (lq.pdh) PLINES.push(MS.createPriceLine({ price: lq.pdh, color: "#9a6700", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "PDH" }));
+    if (lq.pdl) PLINES.push(MS.createPriceLine({ price: lq.pdl, color: "#9a6700", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "PDL" }));
+  }
+}
+
+function drawOverlay() {
+  requestAnimationFrame(drawOverlay);
+  if (!MC || !MS || !MD || $("modal").style.display !== "flex") return;
+  const cv = $("mo"), W = $("mc").clientWidth, H = $("mc").clientHeight;
+  if (!W || !H) return;
+  const dpr = devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = W + "px"; cv.style.height = H + "px";
+  }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const rd = MD.read?.chart;
+  if (!rd) return;
+  const ts = MC.timeScale();
+  const drawZones = (zones, alpha, label) => {
+    for (const z of zones || []) {
+      const x1 = ts.timeToCoordinate(z.time);
+      const y1 = MS.priceToCoordinate(z.hi);
+      const y2 = MS.priceToCoordinate(z.lo);
+      if (y1 == null || y2 == null) continue;
+      const sx = x1 == null ? 0 : Math.max(0, x1);
+      ctx.fillStyle = z.dir > 0 ? `rgba(21,128,61,${alpha})` : `rgba(190,18,60,${alpha})`;
+      ctx.fillRect(sx, Math.min(y1, y2), W - sx, Math.max(2, Math.abs(y2 - y1)));
+      ctx.font = "600 9px JetBrains Mono";
+      ctx.fillStyle = z.dir > 0 ? "#15803d" : "#be123c";
+      ctx.fillText(label, sx + 4, Math.min(y1, y2) + 10);
+    }
+  };
+  if (LAY.ob) drawZones(rd.obs, 0.12, "OB");
+  if (LAY.fvg) drawZones(rd.fvgs, 0.09, "FVG");
+}
+
+function renderLevels(alertMatch) {
+  const rd = MD?.read || {};
+  const st = rd.structure?.last;
+  const ob = rd.order_blocks?.[0];
+  const fvg = rd.fvgs?.[0];
+  const lq = rd.liquidity || {};
+  let html = "";
+  if (alertMatch) {
+    html += `<h4>NEXT-DAY RISK OVERLAY</h4>
+      <div>Direction: <b class="${alertMatch.direction === "BULL" ? "up" : "down"}">${alertMatch.direction}</b> (${alertMatch.setupScore.toFixed(1)})</div>
+      <div>Entry Close: ${inr(alertMatch.entryClose)}</div>
+      <div>Stop Loss: <span class="down">${inr(alertMatch.stopLoss)}</span></div>
+      <div>Target: <span class="up">${inr(alertMatch.targetPrice)}</span> (${alertMatch.riskReward.toFixed(1)}R)</div>
+      <div>Laya FT / Trap: <b>${alertMatch.followThroughProb}%</b> / ${alertMatch.trapRisk}%</div>
+      <div>RVOL: ${alertMatch.volRatio.toFixed(2)}x · ATR14: ${inr(alertMatch.atr14)}</div>`;
+  }
+  html += `<h4>SMC STRUCTURE (${MTF.toUpperCase()})</h4>
+    <div>Last: ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</b> @ ${st.level}` : "–"}</div>
+    <div>Order Block: ${ob ? `${Math.abs(ob.dist_pct)}% ${ob.dist_pct < 0 ? "below" : "above"}` : "–"}</div>
+    <div>FVG: ${fvg ? `${Math.abs(fvg.dist_pct)}% ${fvg.dist_pct < 0 ? "below" : "above"}` : "–"}</div>
+    <h4>LIQUIDITY</h4>
+    <div>PDH: ${lq.pdh ? inr(lq.pdh) : "–"}</div>
+    <div>PDL: ${lq.pdl ? inr(lq.pdl) : "–"}</div>
+    <div>Swept: ${lq.swept && lq.swept.length ? esc(lq.swept.join(", ")) : "none"}</div>`;
+  $("mlv").innerHTML = html;
+}
+
+async function pollQuote() {
+  if (!MSYM || $("modal").style.display !== "flex") return;
+  try {
+    const q = await (await fetch(`/api/sm/quote?sym=${encodeURIComponent(MSYM)}`)).json();
+    if (q && q.ltp) setPriceHeader(q.ltp, q.prev);
+  } catch {}
+}
+
+// Initial boot
+fetchLiveTop10();
+fetchAudit30D(false);
+</script>
+</body>
+</html>

@@ -11,3 +11,4 @@ dist/
 !.env.example
 firebase-applet-config.json
 *-service-account*.json
+.upstox-cache/

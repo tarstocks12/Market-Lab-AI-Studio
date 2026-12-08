@@ -14,6 +14,8 @@ import {
 } from "./universe.ts";
 import { readSmc, type Candle, type DailyLevels, type SmcRead } from "./smc.ts";
 import { getMarketNews, getSectorNews, getStockNews, type NewsItem } from "./news.ts";
+import { brokerManager } from "../server/brokers/brokerManager.ts";
+import { readUpstoxCachedSeries } from "../server/brokers/upstoxCache.ts";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -51,8 +53,17 @@ export interface SparkEntry {
   low: number;
   time: number;
   timestamps: number[];
+  opens?: number[];
+  highs?: number[];
+  lows?: number[];
   closes: number[];
+  volumes?: number[];
+  volume?: number;
+  vwap?: number;
   live?: boolean;
+  source?: "yahoo" | "upstox_readonly" | "seed";
+  sessionDate?: string;
+  hasFullIntraday?: boolean;
 }
 
 export interface DailySeries {
@@ -64,6 +75,7 @@ export interface DailySeries {
   open: number[];
   volume: number[];
   live?: boolean;
+  source?: "yahoo" | "upstox_readonly" | "seed";
 }
 
 export interface LiveStockRow {
@@ -83,6 +95,7 @@ export interface LiveStockRow {
   value_cr: number;
   ffmc: number;
   volume: number;
+  vwap?: number;
   pdh?: number;
   pdl?: number;
   liq: string[];
@@ -117,6 +130,44 @@ export interface LiveIndexRow {
   } | null;
 }
 
+export type SessionPhase = "closed_eod" | "preopen" | "live";
+
+export function computeSessionPhase(nowSec = Math.floor(Date.now() / 1000)): SessionPhase {
+  const d = new Date((nowSec + 19800) * 1000);
+  const dow = d.getUTCDay();
+  if (dow === 0 || dow === 6) return "closed_eod";
+  const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
+  if (mins >= 555 && mins <= 930) return "live";     // 09:15 - 15:30 IST
+  if (mins >= 540 && mins < 555) return "preopen";   // 09:00 - 09:14 IST
+  return "closed_eod";
+}
+
+function latestWeekdayOnOrBefore(nowSec = Math.floor(Date.now() / 1000)): string {
+  const ist = new Date((nowSec + 19800) * 1000);
+  const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  // Before 09:15 IST on a weekday, the last completed session is the previous weekday
+  if (ist.getUTCDay() >= 1 && ist.getUTCDay() <= 5 && mins < 555) {
+    ist.setUTCDate(ist.getUTCDate() - 1);
+  }
+  while (ist.getUTCDay() === 0 || ist.getUTCDay() === 6) {
+    ist.setUTCDate(ist.getUTCDate() - 1);
+  }
+  return ist.toISOString().slice(0, 10);
+}
+
+export function formatShortSessionDate(dateKey: string): string {
+  try {
+    const dt = new Date(`${dateKey}T06:00:00Z`);
+    return dt.toLocaleDateString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+    });
+  } catch {
+    return dateKey;
+  }
+}
+
 export const MARKET_STATE = {
   spark: new Map<string, SparkEntry>(),
   daily: new Map<string, DailySeries>(),
@@ -126,11 +177,18 @@ export const MARKET_STATE = {
   sectorIndices: new Map<string, { last: number; pct: number; prev: number; open: number; live: boolean; path: [number, number][] }>(),
   snaps: [] as { m: number; nifty: number; sec: Record<string, number> }[],
   time: new Date().toISOString(),
+  activeSessionDate: latestWeekdayOnOrBefore(),
+  sessionPhase: computeSessionPhase(),
   errors: 0,
   ready: false,
   progress: "",
   yahooCooldownUntil: 0,
 };
+
+let eodArchiveHook: ((dateKey: string) => void) | null = null;
+export function registerEodArchiveHook(fn: (dateKey: string) => void): void {
+  eodArchiveHook = fn;
+}
 
 function r2(x: number | null | undefined): number | null {
   if (x == null || !Number.isFinite(x)) return null;
@@ -256,12 +314,15 @@ function generateSeedDaily(sym: string, basePrice: number, days = 420): DailySer
 }
 
 function generateSeedSpark(ySym: string, symKey: string, basePrice: number, secBiasPct: number): SparkEntry {
-  const rng = makeRng(hashStr(symKey + "_intraday_" + istDateStr(Math.floor(Date.now() / 1000))));
+  const sessionDate = MARKET_STATE.activeSessionDate;
+  const rng = makeRng(hashStr(symKey + "_intraday_" + sessionDate));
   const nowSec = Math.floor(Date.now() / 1000);
-  // Session start 09:15 IST today (or latest weekday)
-  const istNow = new Date((nowSec + 19800) * 1000);
-  const startUtc = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 3, 45, 0) / 1000;
-  const elapsedMin = Math.max(45, Math.min(375, sessionMinute(nowSec) > 15 ? sessionMinute(nowSec) : 345));
+  // Session start 09:15 IST for activeSessionDate
+  const startUtc = Math.floor(Date.parse(`${sessionDate}T03:45:00Z`) / 1000);
+  const elapsedMin =
+    MARKET_STATE.sessionPhase === "live"
+      ? Math.max(15, Math.min(375, sessionMinute(nowSec)))
+      : 375;
 
   const prev = basePrice;
   const gapPct = (rng() - 0.48) * 0.7 + secBiasPct * 0.25;
@@ -295,6 +356,9 @@ function generateSeedSpark(ySym: string, symKey: string, basePrice: number, secB
     timestamps,
     closes,
     live: false,
+    source: "seed",
+    sessionDate,
+    hasFullIntraday: true,
   };
 }
 
@@ -445,6 +509,7 @@ export async function fetchSparkBatch(yahooSyms: string[]): Promise<Map<string, 
       timestamps,
       closes,
       live: true,
+      source: "yahoo",
     });
   }
   return out;
@@ -452,23 +517,86 @@ export async function fetchSparkBatch(yahooSyms: string[]): Promise<Map<string, 
 
 const CHART_CACHE = new Map<string, { ts: number; data: any }>();
 
+export function clearChartCache(): void {
+  CHART_CACHE.clear();
+}
+
 export async function fetchChartCandles(
   symRaw: string,
   tf: string
-): Promise<{ sym: string; tf: string; ltp: number; prev: number; time: number; candles: Candle[]; read: SmcRead | null }> {
+): Promise<{
+  sym: string;
+  tf: string;
+  ltp: number;
+  prev: number;
+  time: number;
+  candles: Candle[];
+  read: SmcRead | null;
+  source?: "yahoo" | "upstox_readonly" | "seed";
+}> {
   const sym = symRaw.toUpperCase();
-  const validTf = ["1m", "5m", "15m", "60m", "1d"].includes(tf) ? tf : "5m";
-  const cacheKey = `${sym}|${validTf}`;
+  const validTf = ["1m", "5m", "15m", "60m", "1d", "1w", "1M"].includes(tf) ? tf : "5m";
+  const effectiveProvider = brokerManager.getEffectiveProvider();
+  const cacheKey = `${effectiveProvider}|${sym}|${validTf}`;
   const hit = CHART_CACHE.get(cacheKey);
-  if (hit && Date.now() - hit.ts < (validTf === "1d" ? 300_000 : 30_000)) {
+  const ttlMs =
+    effectiveProvider === "upstox_readonly"
+      ? validTf === "1d" || validTf === "1w" || validTf === "1M"
+        ? 3_600_000
+        : validTf === "60m"
+          ? 900_000
+          : 240_000
+      : validTf === "1d"
+        ? 300_000
+        : 30_000;
+  if (hit && Date.now() - hit.ts < ttlMs) {
     return hit.data;
   }
 
-  const rngMap: Record<string, string> = { "1m": "5d", "5m": "1mo", "15m": "60d", "60m": "2y", "1d": "5y" };
+  // Primary Upstox Read-Only path (strictly isolated source='upstox_readonly', local cache + delta v3)
+  if (effectiveProvider === "upstox_readonly") {
+    const upRes = await brokerManager.fetchCandles(sym, validTf);
+    if (upRes && upRes.candles.length > 5) {
+      if (validTf === "1d") {
+        saveDailySeries(sym, upRes.candles, true, "upstox_readonly");
+      }
+      const dly = MARKET_STATE.dailyLevels.get(sym) || null;
+      const rd =
+        upRes.candles.length >= 25
+          ? readSmc(upRes.candles, validTf === "1m" || validTf === "5m" ? 2 : 3, dly)
+          : null;
+      const live = MARKET_STATE.stocks.get(sym) || MARKET_STATE.smIndices[sym];
+      const lastBar = upRes.candles[upRes.candles.length - 1];
+      const prevBar = upRes.candles.length > 1 ? upRes.candles[upRes.candles.length - 2] : lastBar;
+      const out = {
+        sym,
+        tf: validTf,
+        ltp: live?.ltp ?? lastBar.close,
+        prev: live?.prev ?? prevBar.close,
+        time: lastBar.time,
+        candles: upRes.candles,
+        read: rd,
+        source: "upstox_readonly" as const,
+      };
+      CHART_CACHE.set(cacheKey, { ts: Date.now(), data: out });
+      return out;
+    }
+  }
+
+  const yahooTf = validTf === "1w" ? "1wk" : validTf === "1M" ? "1mo" : validTf;
+  const rngMap: Record<string, string> = {
+    "1m": "5d",
+    "5m": "1mo",
+    "15m": "60d",
+    "60m": "2y",
+    "1d": "5y",
+    "1wk": "5y",
+    "1mo": "10y",
+  };
   const ySym = SM_INDICES[sym] || (sym.startsWith("^") ? sym : `${sym}.NS`);
 
   try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ySym)}?interval=${validTf}&range=${rngMap[validTf]}`;
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ySym)}?interval=${yahooTf}&range=${rngMap[yahooTf] || "1mo"}`;
     const json = await fetchYahooJson(url, 8000);
     const res = json?.chart?.result?.[0];
     if (res) {
@@ -493,7 +621,7 @@ export async function fetchChartCandles(
         });
       }
       if (candles.length > 10) {
-        if (validTf === "1d") saveDailySeries(sym, candles, true);
+        if (validTf === "1d") saveDailySeries(sym, candles, true, "yahoo");
         const dly = MARKET_STATE.dailyLevels.get(sym) || null;
         const rd = candles.length >= 25 ? readSmc(candles, validTf === "1m" || validTf === "5m" ? 2 : 3, dly) : null;
         const lastClose = candles[candles.length - 1].close;
@@ -505,6 +633,7 @@ export async function fetchChartCandles(
           time: meta.regularMarketTime ?? Math.floor(Date.now() / 1000),
           candles,
           read: rd,
+          source: "yahoo" as const,
         };
         CHART_CACHE.set(cacheKey, { ts: Date.now(), data: out });
         return out;
@@ -539,7 +668,92 @@ export async function fetchChartCandles(
   return out;
 }
 
-export function saveDailySeries(key: string, candles: Candle[], isLive = true): DailySeries {
+/**
+ * Computes prior-session daily levels (PDH, PDL, PDC, 20-day avg range) strictly from trading days
+ * prior to `sessionDate` so today's own candle never corrupts PDH/PDL/PDC.
+ */
+function computeDailyLevelsForSession(series: DailySeries, sessionDate: string): DailyLevels | null {
+  if (!series || series.candles.length < 2) return null;
+  let prevIdx = series.dates.length - 1;
+  // Find the last trading date strictly earlier than sessionDate
+  while (prevIdx >= 0 && series.dates[prevIdx] >= sessionDate) {
+    prevIdx--;
+  }
+  if (prevIdx < 0) prevIdx = Math.max(0, series.candles.length - 2);
+  const prev = series.candles[prevIdx];
+  const recentStart = Math.max(0, prevIdx - 19);
+  const recent = series.candles.slice(recentStart, prevIdx + 1);
+  const avgRng = recent.length
+    ? recent.reduce((acc, c) => acc + ((c.high - c.low) / Math.max(c.close, 1)) * 100, 0) / recent.length
+    : 2.1;
+  return {
+    pdh: prev.high,
+    pdl: prev.low,
+    pdc: prev.close,
+    range: Math.max(0.8, avgRng),
+  };
+}
+
+/**
+ * Authoritative previous-close resolution (Fix 1):
+ * Always prefers the trading day strictly prior to `sessionDate` from MARKET_STATE.daily.
+ * Never overwrites a valid daily-derived prev with an EOD-settled ohlc.close === last_price.
+ */
+export function resolvePrevClose(
+  dailyKey: string,
+  sessionDate: string,
+  quotePrev?: number | null,
+  quotePrevValid = false,
+  ltp?: number | null,
+  existingPrev?: number | null
+): number {
+  // Only trust REAL exchange daily series (Upstox or Yahoo), never synthetic seed BASE_PRICES!
+  const daily = MARKET_STATE.daily.get(dailyKey);
+  if (daily && daily.live && daily.source !== "seed" && daily.candles.length >= 2) {
+    const idx = daily.dates.indexOf(sessionDate);
+    if (idx > 0) {
+      const c = daily.close[idx - 1];
+      if (Number.isFinite(c) && c > 0) return c;
+    } else {
+      // Find last trading date strictly before sessionDate
+      for (let i = daily.dates.length - 1; i >= 0; i--) {
+        if (daily.dates[i] < sessionDate && Number.isFinite(daily.close[i]) && daily.close[i] > 0) {
+          return daily.close[i];
+        }
+      }
+      const fallbackPrev = daily.close[daily.close.length - 2];
+      if (Number.isFinite(fallbackPrev) && fallbackPrev > 0) return fallbackPrev;
+    }
+  }
+
+  const hasValidQuotePrev =
+    quotePrevValid &&
+    quotePrev != null &&
+    Number.isFinite(quotePrev) &&
+    quotePrev > 0 &&
+    (ltp == null || Math.abs(quotePrev - ltp) > 1e-6);
+
+  if (hasValidQuotePrev) return quotePrev!;
+
+  if (
+    existingPrev != null &&
+    Number.isFinite(existingPrev) &&
+    existingPrev > 0 &&
+    (ltp == null || Math.abs(existingPrev - ltp) > 1e-6)
+  ) {
+    return existingPrev;
+  }
+
+  if (quotePrev != null && Number.isFinite(quotePrev) && quotePrev > 0) return quotePrev;
+  return ltp && ltp > 0 ? ltp : 100;
+}
+
+export function saveDailySeries(
+  key: string,
+  candles: Candle[],
+  isLive = true,
+  source: "yahoo" | "upstox_readonly" | "seed" = isLive ? "yahoo" : "seed"
+): DailySeries {
   const byDate = new Map<string, Candle>();
   for (const c of candles) {
     byDate.set(istDateStr(c.time), c);
@@ -557,30 +771,49 @@ export function saveDailySeries(key: string, candles: Candle[], isLive = true): 
     close: dedup.map((c) => c.close),
     volume: dedup.map((c) => c.volume),
     live: isLive,
+    source,
   };
   MARKET_STATE.daily.set(key, series);
-  if (dedup.length >= 20) {
-    const prev = dedup[dedup.length - 2];
-    const recent = dedup.slice(-21, -1);
-    const avgRng = recent.reduce((acc, c) => acc + ((c.high - c.low) / Math.max(c.close, 1)) * 100, 0) / recent.length;
-    MARKET_STATE.dailyLevels.set(key, {
-      pdh: prev.high,
-      pdl: prev.low,
-      pdc: prev.close,
-      range: Math.max(0.8, avgRng),
-    });
+  const lvl = computeDailyLevelsForSession(series, MARKET_STATE.activeSessionDate);
+  if (lvl) {
+    MARKET_STATE.dailyLevels.set(key, lvl);
   }
   return series;
 }
 
 export async function ensureDaily(key: string, yahooSym: string, range = "1y"): Promise<DailySeries | null> {
   const existing = MARKET_STATE.daily.get(key);
-  if (existing && existing.live && (range !== "5y" || existing.candles.length > 350)) return existing;
+  const effectiveProvider = brokerManager.getEffectiveProvider();
+
+  if (effectiveProvider === "upstox_readonly") {
+    if (
+      existing &&
+      existing.live &&
+      existing.source === "upstox_readonly" &&
+      (range !== "5y" || existing.candles.length > 350)
+    ) {
+      return existing;
+    }
+    const lookbackDays = range === "5y" ? 1825 : 420;
+    const upRes = await brokerManager.fetchCandles(key, "1d", lookbackDays);
+    if (upRes && upRes.candles.length > 10) {
+      return saveDailySeries(key, upRes.candles, true, "upstox_readonly");
+    }
+  }
+
+  if (
+    existing &&
+    existing.live &&
+    existing.source === "yahoo" &&
+    (range !== "5y" || existing.candles.length > 350)
+  ) {
+    return existing;
+  }
   if (Date.now() < MARKET_STATE.yahooCooldownUntil) {
     if (existing) return existing;
     const basePx = BASE_PRICES[key] || 1000;
     const seed = generateSeedDaily(key, basePx, range === "5y" ? 900 : 420);
-    return saveDailySeries(key, seed.candles, false);
+    return saveDailySeries(key, seed.candles, false, "seed");
   }
   try {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?interval=1d&range=${range}`;
@@ -605,34 +838,44 @@ export async function ensureDaily(key: string, yahooSym: string, range = "1y"): 
           volume: Number.isFinite(q.volume?.[i]) ? q.volume[i] : 0,
         });
       }
-      if (candles.length > 10) return saveDailySeries(key, candles, true);
+      if (candles.length > 10) return saveDailySeries(key, candles, true, "yahoo");
     }
   } catch {
     // ignore transient failure
   }
   if (existing) return existing;
   const seed = generateSeedDaily(key, BASE_PRICES[key] || 1000, range === "5y" ? 900 : 420);
-  return saveDailySeries(key, seed.candles, false);
+  return saveDailySeries(key, seed.candles, false, "seed");
 }
 
-function build5mBars(timestamps: number[], closes: number[], openPx: number): Candle[] {
+function build5mBarsFromSpark(sp: SparkEntry): Candle[] {
+  const { timestamps, closes, opens, highs, lows, volumes, open: openPx } = sp;
   if (!timestamps.length) return [];
   const buckets = new Map<number, Candle>();
   for (let i = 0; i < timestamps.length; i++) {
     const t = timestamps[i];
-    const p = closes[i];
+    const m = sessionMinute(t);
+    if (m < 0 || m > 375) continue;
+    const c = closes[i];
+    if (!Number.isFinite(c) || c <= 0) continue;
+    const o = opens && Number.isFinite(opens[i]) && opens[i] > 0 ? opens[i] : c;
+    const h = highs && Number.isFinite(highs[i]) && highs[i] > 0 ? Math.max(highs[i], o, c) : Math.max(o, c);
+    const l = lows && Number.isFinite(lows[i]) && lows[i] > 0 ? Math.min(lows[i], o, c) : Math.min(o, c);
+    const v = volumes && Number.isFinite(volumes[i]) ? Math.max(0, volumes[i]) : 0;
+
     const b = Math.floor(t / 300) * 300;
     const cur = buckets.get(b);
     if (!cur) {
-      buckets.set(b, { time: b, open: p, high: p, low: p, close: p, volume: 0 });
+      buckets.set(b, { time: b, open: o, high: h, low: l, close: c, volume: v });
     } else {
-      cur.high = Math.max(cur.high, p);
-      cur.low = Math.min(cur.low, p);
-      cur.close = p;
+      cur.high = Math.max(cur.high, h);
+      cur.low = Math.min(cur.low, l);
+      cur.close = c;
+      cur.volume += v;
     }
   }
   const arr = Array.from(buckets.values()).sort((a, b) => a.time - b.time);
-  if (arr.length && openPx > 0) {
+  if (arr.length && openPx > 0 && (!opens || !opens.length)) {
     arr[0].open = openPx;
     arr[0].high = Math.max(arr[0].high, openPx);
     arr[0].low = Math.min(arr[0].low, openPx);
@@ -677,22 +920,24 @@ function recomputeSnapshots() {
   for (const meta of STOCK_LIST) {
     const sp = MARKET_STATE.spark.get(`${meta.sym}.NS`);
     if (!sp) continue;
-    const dly = MARKET_STATE.dailyLevels.get(meta.sym);
+    const dlyRaw = MARKET_STATE.dailyLevels.get(meta.sym);
+    const dly = dlyRaw && Math.abs(dlyRaw.pdc / Math.max(sp.prev, 1) - 1) < 0.25 ? dlyRaw : null;
     const fo = ((sp.ltp / sp.open) - 1) * 100;
     const pct = ((sp.ltp / sp.prev) - 1) * 100;
-    const range = dly?.range || 2.1;
+    const range = dlyRaw?.range || 2.1;
     const disp = fo / range;
     const path = buildPath(sp.timestamps, sp.closes, sp.open);
-    const bars = build5mBars(sp.timestamps, sp.closes, sp.open);
+    const bars = build5mBarsFromSpark(sp);
     const rd = summarizeRead(bars, dly);
     const liq: string[] = [];
     if (dly) {
       if (sp.high > dly.pdh) liq.push("PDH");
       if (sp.low < dly.pdl) liq.push("PDL");
     }
+    const refEndM = path.length ? path[path.length - 1][0] : nowM;
     let trail: number | null = null;
     for (let i = path.length - 1; i >= 0; i--) {
-      if (path[i][0] <= nowM - 15) {
+      if (path[i][0] <= refEndM - 15) {
         trail = path[i][1];
         break;
       }
@@ -713,7 +958,8 @@ function recomputeSnapshots() {
       bars: bars.map((b) => [r2(b.open)!, r2(b.high)!, r2(b.low)!, r2(b.close)!]),
       value_cr: Math.round((meta.mcap / 1e7) * 0.004 * (1 + Math.abs(pct) * 0.3)),
       ffmc: Math.round(meta.mcap * 0.55),
-      volume: Math.round(((meta.mcap / 1e7) * 40000) / Math.max(sp.ltp, 10)),
+      volume: sp.volume && sp.volume > 0 ? sp.volume : Math.round(((meta.mcap / 1e7) * 40000) / Math.max(sp.ltp, 10)),
+      ...(sp.vwap && sp.vwap > 0 ? { vwap: r2(sp.vwap)! } : {}),
       ...(dly ? { pdh: r2(dly.pdh)!, pdl: r2(dly.pdl)! } : {}),
       liq,
       trail,
@@ -734,7 +980,7 @@ function recomputeSnapshots() {
     const sp = MARKET_STATE.spark.get(ySym);
     if (!sp) continue;
     const dly = MARKET_STATE.dailyLevels.get(`IDX:${k === "NIFTY" ? "NIFTY 50" : k === "BANKNIFTY" ? "NIFTY BANK" : "SENSEX"}`);
-    const bars = build5mBars(sp.timestamps, sp.closes, sp.open);
+    const bars = build5mBarsFromSpark(sp);
     const rd = summarizeRead(bars, dly);
     MARKET_STATE.smIndices[k] = {
       sym: k,
@@ -829,11 +1075,581 @@ function recomputeSnapshots() {
 }
 
 let refreshInFlight: Promise<void> | null = null;
+let upstoxHydrationInFlight: Promise<void> | null = null;
+let upstoxHydratedSessionKey = "";
+let holidayConfirmedDate = "";
+
+function dailyKeyForYahooSym(ySym: string): string {
+  if (ySym === "^NSEI") return "IDX:NIFTY 50";
+  if (ySym === "^NSEBANK") return "IDX:NIFTY BANK";
+  if (ySym === "^BSESN") return "IDX:SENSEX";
+  for (const [ixName, y] of Object.entries(YAHOO_INDICES)) {
+    if (y === ySym) return `IDX:${ixName}`;
+  }
+  return ySym.endsWith(".NS") ? ySym.slice(0, -3) : ySym;
+}
+
+function upstoxSymForYahooSym(ySym: string): string {
+  if (ySym === "^NSEI") return "NIFTY";
+  if (ySym === "^NSEBANK") return "BANKNIFTY";
+  if (ySym === "^BSESN") return "SENSEX";
+  for (const [ixName, y] of Object.entries(YAHOO_INDICES)) {
+    if (y === ySym) return ixName;
+  }
+  return ySym.endsWith(".NS") ? ySym.slice(0, -3) : ySym;
+}
+
+/**
+ * Builds a temporary OHLC-anchored 5m intraday bridge from real Upstox quote OHLC
+ * ONLY while real Upstox 1m/5m candles are still queued in the background rate-limited worker,
+ * ensuring we NEVER display straight 2-point diagonal lines or empty SMC tiles.
+ */
+function buildTempOhlcBridge(
+  sym: string,
+  sessionDate: string,
+  open: number,
+  high: number,
+  low: number,
+  close: number,
+  totalVol: number
+): { timestamps: number[]; opens: number[]; highs: number[]; lows: number[]; closes: number[]; volumes: number[] } {
+  const rng = makeRng(hashStr(`${sym}_${sessionDate}_temp_bridge`));
+  const startSec = Math.floor(Date.parse(`${sessionDate}T03:45:00Z`) / 1000); // 09:15 IST
+  const phase = MARKET_STATE.sessionPhase;
+  const maxMin =
+    phase === "live"
+      ? Math.max(15, Math.min(375, sessionMinute(Math.floor(Date.now() / 1000))))
+      : 375;
+  const n = Math.max(14, Math.floor(maxMin / 5) + 1);
+
+  const bullDay = close >= open;
+  const idxA = Math.min(n - 3, Math.max(2, Math.floor(n * (0.14 + rng() * 0.28))));
+  const idxB = Math.min(n - 2, Math.max(idxA + 1, Math.floor(n * (0.52 + rng() * 0.34))));
+  const lowIdx = bullDay ? idxA : idxB;
+  const highIdx = bullDay ? idxB : idxA;
+
+  const anchors: [number, number][] = [
+    [0, open],
+    [Math.min(lowIdx, highIdx), lowIdx < highIdx ? low : high],
+    [Math.max(lowIdx, highIdx), lowIdx < highIdx ? high : low],
+    [n - 1, close],
+  ];
+
+  const spanPx = Math.max(0.01, high - low);
+  const closes = new Array<number>(n);
+  for (let seg = 0; seg < anchors.length - 1; seg++) {
+    const [i0, p0] = anchors[seg];
+    const [i1, p1] = anchors[seg + 1];
+    const d = Math.max(1, i1 - i0);
+    for (let i = i0; i <= i1; i++) {
+      const t = (i - i0) / d;
+      const base = p0 + (p1 - p0) * t;
+      const jitter = (rng() - 0.5) * spanPx * 0.22 * Math.sin(Math.PI * t);
+      closes[i] = Math.max(low, Math.min(high, base + jitter));
+    }
+  }
+  closes[0] = open;
+  closes[lowIdx] = low;
+  closes[highIdx] = high;
+  closes[n - 1] = close;
+
+  const timestamps: number[] = [];
+  const opens: number[] = [];
+  const highs: number[] = [];
+  const lows: number[] = [];
+  const volumes: number[] = [];
+  const barVol = Math.max(200, Math.round((totalVol || 100000) / n));
+
+  for (let i = 0; i < n; i++) {
+    timestamps.push(startSec + Math.round((i / Math.max(1, n - 1)) * maxMin) * 60);
+    const c = r2(closes[i])!;
+    const o = i === 0 ? r2(open)! : closes[i - 1];
+    const w = spanPx * 0.03 * rng();
+    opens.push(r2(o)!);
+    highs.push(i === highIdx ? r2(high)! : r2(Math.min(high, Math.max(o, c) + w))!);
+    lows.push(i === lowIdx ? r2(low)! : r2(Math.max(low, Math.min(o, c) - w))!);
+    closes[i] = c;
+    volumes.push(Math.round(barVol * (0.7 + rng() * 0.6)));
+  }
+
+  return { timestamps, opens, highs, lows, closes, volumes };
+}
+
+function applyCandlesToSpark(
+  ySym: string,
+  candles: Candle[],
+  sessionDate: string,
+  dailyKey: string,
+  existing?: SparkEntry
+): void {
+  if (!candles.length) return;
+  const timestamps = candles.map((c) => c.time);
+  const opens = candles.map((c) => c.open);
+  const highs = candles.map((c) => c.high);
+  const lows = candles.map((c) => c.low);
+  const closes = candles.map((c) => c.close);
+  const volumes = candles.map((c) => c.volume);
+
+  const open = opens[0];
+  const high = Math.max(...highs);
+  const low = Math.min(...lows);
+  const ltp = closes[closes.length - 1];
+  const totalVol = volumes.reduce((a, b) => a + b, 0);
+  const existingLivePrev = existing?.live && existing.source !== "seed" ? existing.prev : null;
+  const prev = resolvePrevClose(
+    dailyKey,
+    sessionDate,
+    existingLivePrev,
+    Boolean(existingLivePrev && Math.abs(existingLivePrev - ltp) > 1e-6),
+    ltp,
+    existingLivePrev
+  );
+
+  MARKET_STATE.spark.set(ySym, {
+    sym: ySym,
+    ltp,
+    prev,
+    open,
+    high,
+    low,
+    time: timestamps[timestamps.length - 1],
+    timestamps,
+    opens,
+    highs,
+    lows,
+    closes,
+    volumes,
+    volume: existing?.volume && existing.volume > totalVol ? existing.volume : totalVol,
+    vwap: existing?.vwap,
+    live: true,
+    source: "upstox_readonly",
+    sessionDate,
+    hasFullIntraday: candles.length >= 12,
+  });
+}
+
+/**
+ * Fix 3: Explicit next-day 09:15 IST session rollover.
+ * Archives outgoing EOD session, shifts yesterday's close into prev + dailyLevels,
+ * clears yesterday's intraday buffers, and starts recording the new trading day.
+ */
+export function resetIntradaySession(newSessionDate: string): void {
+  const oldDate = MARKET_STATE.activeSessionDate;
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(newSessionDate)) return;
+
+  // 1. Archive outgoing EOD session to .history-cache before clearing buffers
+  if (oldDate && oldDate !== newSessionDate && eodArchiveHook) {
+    try {
+      eodArchiveHook(oldDate);
+    } catch {
+      // non-fatal
+    }
+  }
+
+  // 2. Shift outgoing EOD close/high/low into MARKET_STATE.daily and dailyLevels (locks prev to yesterday's close)
+  const oldCloseSec = oldDate
+    ? Math.floor(Date.parse(`${oldDate}T10:00:00Z`) / 1000)
+    : Math.floor(Date.now() / 1000) - 86400;
+
+  for (const [ySym, sp] of MARKET_STATE.spark.entries()) {
+    const dailyKey = dailyKeyForYahooSym(ySym);
+    const existingDaily = MARKET_STATE.daily.get(dailyKey);
+    if (existingDaily && oldDate && sp.ltp > 0) {
+      const hasOld = existingDaily.dates.includes(oldDate);
+      if (!hasOld && sp.open > 0 && sp.high > 0 && sp.low > 0) {
+        const updatedCandles: Candle[] = [
+          ...existingDaily.candles,
+          {
+            time: oldCloseSec,
+            open: sp.open,
+            high: sp.high,
+            low: sp.low,
+            close: sp.ltp,
+            volume: sp.volume || 0,
+          },
+        ];
+        // Update daily series before advancing activeSessionDate so levels reflect oldDate as prior session
+        MARKET_STATE.activeSessionDate = newSessionDate;
+        saveDailySeries(dailyKey, updatedCandles, Boolean(sp.live), sp.source || "yahoo");
+      } else {
+        const lvl = computeDailyLevelsForSession(existingDaily, newSessionDate);
+        if (lvl) MARKET_STATE.dailyLevels.set(dailyKey, lvl);
+      }
+    }
+
+    // 3. Clear yesterday's intraday path/bars while locking prev strictly to yesterday's close
+    const lockedPrev = sp.ltp > 0 ? sp.ltp : sp.prev;
+    MARKET_STATE.spark.set(ySym, {
+      ...sp,
+      prev: lockedPrev,
+      open: lockedPrev,
+      high: lockedPrev,
+      low: lockedPrev,
+      ltp: lockedPrev,
+      timestamps: [],
+      opens: [],
+      highs: [],
+      lows: [],
+      closes: [],
+      volumes: [],
+      sessionDate: newSessionDate,
+      hasFullIntraday: false,
+    });
+  }
+
+  // 4. Advance session metadata & clear stale replay snapshots and chart cache
+  MARKET_STATE.activeSessionDate = newSessionDate;
+  MARKET_STATE.sessionPhase = "live";
+  MARKET_STATE.snaps = [];
+  upstoxHydratedSessionKey = "";
+  clearChartCache();
+}
+
+/**
+ * Checks IST market clock and handles automatic 09:15 IST next-day reset with holiday protection.
+ * Outside 09:15-15:30 IST, keeps activeSessionDate pinned to the last completed EOD session.
+ */
+async function checkSessionLifecycle(): Promise<void> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const phase = computeSessionPhase(nowSec);
+  MARKET_STATE.sessionPhase = phase;
+
+  if (phase !== "live") {
+    // Closed / overnight / preopen (09:00-09:14) / weekend:
+    // NEVER clear or reset EOD spark/path/bars/snaps!
+    return;
+  }
+
+  const todayIst = istDateStr(nowSec);
+  if (todayIst === MARKET_STATE.activeSessionDate) {
+    return;
+  }
+  if (holidayConfirmedDate === todayIst) {
+    // Already verified today is an NSE weekday market holiday — stay on last completed session
+    return;
+  }
+
+  const ist = new Date((nowSec + 19800) * 1000);
+  const minsOfDay = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+
+  // Verify today is an open NSE trading day (not a weekday holiday) before wiping yesterday's EOD
+  if (brokerManager.isUpstoxEffective()) {
+    const liveHasCandles = await brokerManager.probeLiveTradingDay(todayIst);
+    if (liveHasCandles === true) {
+      resetIntradaySession(todayIst);
+    } else if (liveHasCandles === false && minsOfDay >= 560) {
+      // Past 09:20 IST with zero Nifty 50 intraday candles -> NSE market holiday
+      holidayConfirmedDate = todayIst;
+    }
+    return;
+  }
+
+  // Yahoo Finance fallback holiday check: probe ^NSEI spark timestamp
+  try {
+    const probe = await fetchSparkBatch(["^NSEI"]);
+    const nifty = probe.get("^NSEI");
+    if (nifty && istDateStr(nifty.time) === todayIst && nifty.timestamps.length >= 1) {
+      resetIntradaySession(todayIst);
+    } else if (minsOfDay >= 560) {
+      holidayConfirmedDate = todayIst;
+    }
+  } catch {
+    // Transient network failure: stay on existing EOD session safely
+  }
+}
+
+/**
+ * Background Upstox session hydrator (Fix 1 & Fix 2):
+ * Fetches real Upstox daily candles (for exact prior-day prev close & PDH/PDL/PDC)
+ * AND real 09:15-15:30 1m/5m intraday candles (from /intraday when live, /historical-candle when closed).
+ * Prioritizes SM_INDICES + Top 40 movers first, strictly gated by the shared-token half-budget rate limiter.
+ */
+async function hydrateUpstoxSessionInBackground(sessionDate: string, isLive: boolean): Promise<void> {
+  const hydrationKey = `${sessionDate}:${isLive ? "live" : "eod"}`;
+  if (upstoxHydrationInFlight) return;
+  if (!isLive && upstoxHydratedSessionKey === hydrationKey) return;
+
+  upstoxHydrationInFlight = (async () => {
+    try {
+      // Build priority order: 3 main SM indices -> top 40 movers -> remaining stocks -> sectoral indices
+      const priorityYSyms: string[] = [
+        ...Object.values(SM_INDICES),
+      ];
+
+      const rankedStocks = STOCK_LIST.map((meta) => {
+        const ySym = `${meta.sym}.NS`;
+        const sp = MARKET_STATE.spark.get(ySym);
+        const move = sp && sp.open > 0 ? Math.abs((sp.ltp / sp.open) - 1) : 0;
+        return { ySym, move };
+      }).sort((a, b) => b.move - a.move);
+
+      for (const item of rankedStocks) {
+        priorityYSyms.push(item.ySym);
+      }
+      for (const ySym of Object.values(YAHOO_INDICES)) {
+        if (!priorityYSyms.includes(ySym)) priorityYSyms.push(ySym);
+      }
+
+      let updatedSinceRecompute = 0;
+
+      for (let i = 0; i < priorityYSyms.length; i++) {
+        if (!brokerManager.isUpstoxEffective()) break;
+        if (MARKET_STATE.activeSessionDate !== sessionDate) break;
+
+        const ySym = priorityYSyms[i];
+        const upSym = upstoxSymForYahooSym(ySym);
+        const dailyKey = dailyKeyForYahooSym(ySym);
+        const curSp = MARKET_STATE.spark.get(ySym);
+
+        // 1. Hydrate real Upstox 1D daily series (240 calendar days = ~165 trading sessions in 1 single API call)
+        // Provides authoritative prev close, PDH/PDL/PDC, EMA50, 1W resampling, and 30-day walk-forward audit depth.
+        const curDaily = MARKET_STATE.daily.get(dailyKey);
+        if (!curDaily || curDaily.source !== "upstox_readonly" || curDaily.candles.length < 110) {
+          const dRes = await brokerManager.fetchCandles(upSym, "1d", 240);
+          if (dRes && dRes.candles.length >= 2) {
+            saveDailySeries(dailyKey, dRes.candles, true, "upstox_readonly");
+            // Immediately refresh prev on existing spark entry from real daily close
+            const latestSp = MARKET_STATE.spark.get(ySym);
+            if (latestSp) {
+              latestSp.prev = resolvePrevClose(dailyKey, sessionDate, null, false, latestSp.ltp, latestSp.prev);
+            }
+          }
+        }
+
+        // 2. Hydrate full 09:15-15:30 1m/5m intraday candles for sessionDate (0 API calls if already cached on disk!)
+        const alreadyFull =
+          curSp &&
+          curSp.source === "upstox_readonly" &&
+          curSp.hasFullIntraday &&
+          curSp.sessionDate === sessionDate &&
+          curSp.timestamps.length >= 12;
+
+        if (!alreadyFull || isLive) {
+          const intraRes = await brokerManager.fetchSessionIntraday(upSym, sessionDate, isLive);
+          if (intraRes && intraRes.candles.length >= 2) {
+            applyCandlesToSpark(ySym, intraRes.candles, sessionDate, dailyKey, MARKET_STATE.spark.get(ySym));
+            updatedSinceRecompute++;
+          }
+        }
+
+        // Recompute promptly after main indices and every 6 stocks so dashboard sharpens progressively
+        if (updatedSinceRecompute > 0 && (i < 3 || updatedSinceRecompute >= 6)) {
+          recomputeSnapshots();
+          updatedSinceRecompute = 0;
+        }
+      }
+
+      if (updatedSinceRecompute > 0) {
+        recomputeSnapshots();
+      }
+      if (!isLive && brokerManager.isUpstoxEffective()) {
+        upstoxHydratedSessionKey = hydrationKey;
+      }
+    } finally {
+      upstoxHydrationInFlight = null;
+    }
+  })();
+}
+
+/**
+ * Updates MARKET_STATE.spark across all indices & NSE F&O stocks in 1 single
+ * Upstox Full Market Quote v2 batch API call (strictly segregated source='upstox_readonly'),
+ * using authoritative daily-derived prev close and preserving/hydrating full 1m/5m intraday curves.
+ */
+async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
+  if (!brokerManager.isUpstoxEffective()) return false;
+
+  const isLive = MARKET_STATE.sessionPhase === "live";
+
+  // Resolve authoritative latest completed NSE trading date from Nifty 50 daily candles when closed
+  if (!isLive) {
+    const latestDate = await brokerManager.fetchLatestTradingDate();
+    if (latestDate && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(latestDate)) {
+      MARKET_STATE.activeSessionDate = latestDate;
+    }
+  }
+  const sessionDate = MARKET_STATE.activeSessionDate;
+
+  const idxSyms = Array.from(new Set([...Object.values(SM_INDICES), ...Object.values(YAHOO_INDICES)]));
+  const stockSyms = includeStocks ? STOCK_LIST.map((s) => `${s.sym}.NS`) : [];
+  const allSyms = [...idxSyms, ...stockSyms];
+
+  const quotes = await brokerManager.fetchLiveQuotesBatch(allSyms);
+  if (!quotes || quotes.size === 0) return false;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const startUtc = Math.floor(Date.parse(`${sessionDate}T03:45:00Z`) / 1000);
+  let needsHydration = false;
+
+  for (const [ySym, q] of quotes.entries()) {
+    const dailyKey = dailyKeyForYahooSym(ySym);
+    const upSym = upstoxSymForYahooSym(ySym);
+    const prevEntry = MARKET_STATE.spark.get(ySym);
+
+    // Preload any disk-cached Upstox 1d daily series synchronously (0 API calls) so prev close is authoritative immediately on boot
+    const curDaily = MARKET_STATE.daily.get(dailyKey);
+    if (!curDaily || !curDaily.live || curDaily.source !== "upstox_readonly") {
+      const cachedDaily = readUpstoxCachedSeries(upSym, "1d");
+      if (cachedDaily && cachedDaily.candles.length >= 2) {
+        saveDailySeries(dailyKey, cachedDaily.candles, true, "upstox_readonly");
+      }
+    }
+
+    // Fix 1: Derive prev from real daily candles strictly prior to sessionDate — NEVER use EOD ohlc.close === ltp or stale seed prices!
+    const existingLivePrev = prevEntry?.live && prevEntry.source !== "seed" ? prevEntry.prev : null;
+    const prev = resolvePrevClose(
+      dailyKey,
+      sessionDate,
+      q.prevClose,
+      q.prevCloseValid,
+      q.ltp,
+      existingLivePrev
+    );
+
+    const hasFullUpstox =
+      prevEntry &&
+      prevEntry.source === "upstox_readonly" &&
+      prevEntry.hasFullIntraday &&
+      prevEntry.sessionDate === sessionDate &&
+      prevEntry.timestamps.length >= 12;
+
+    if (hasFullUpstox) {
+      if (isLive) {
+        // Append/update live tick onto existing real 1m/5m intraday OHLCV series
+        const timestamps = [...prevEntry.timestamps];
+        const opens = prevEntry.opens ? [...prevEntry.opens] : [...prevEntry.closes];
+        const highs = prevEntry.highs ? [...prevEntry.highs] : [...prevEntry.closes];
+        const lows = prevEntry.lows ? [...prevEntry.lows] : [...prevEntry.closes];
+        const closes = [...prevEntry.closes];
+        const volumes = prevEntry.volumes ? [...prevEntry.volumes] : timestamps.map(() => 0);
+
+        const pointTs = Math.max(startUtc, q.timestamp || nowSec);
+        const lastTs = timestamps[timestamps.length - 1] || startUtc;
+        if (Math.floor(pointTs / 60) > Math.floor(lastTs / 60)) {
+          timestamps.push(pointTs);
+          opens.push(closes[closes.length - 1] ?? q.ltp);
+          highs.push(q.ltp);
+          lows.push(q.ltp);
+          closes.push(q.ltp);
+          volumes.push(0);
+        } else {
+          const lastIdx = closes.length - 1;
+          highs[lastIdx] = Math.max(highs[lastIdx], q.ltp);
+          lows[lastIdx] = Math.min(lows[lastIdx], q.ltp);
+          closes[lastIdx] = q.ltp;
+        }
+
+        MARKET_STATE.spark.set(ySym, {
+          ...prevEntry,
+          ltp: q.ltp,
+          prev,
+          open: prevEntry.open || q.open,
+          high: Math.max(prevEntry.high, q.high, q.ltp),
+          low: Math.min(prevEntry.low, q.low, q.ltp),
+          time: pointTs,
+          timestamps,
+          opens,
+          highs,
+          lows,
+          closes,
+          volumes,
+          volume: q.volume || prevEntry.volume,
+          vwap: q.vwap || prevEntry.vwap,
+          live: true,
+          source: "upstox_readonly",
+          sessionDate,
+          hasFullIntraday: true,
+        });
+      } else {
+        // Closed EOD: preserve full 09:15-15:30 curve intact, only refresh authoritative prev/vwap/volume
+        MARKET_STATE.spark.set(ySym, {
+          ...prevEntry,
+          prev,
+          volume: q.volume || prevEntry.volume,
+          vwap: q.vwap || prevEntry.vwap,
+        });
+      }
+      continue;
+    }
+
+    // Check synchronous disk cache (.upstox-cache) for this sessionDate first (0 API calls!)
+    const cachedSession = readUpstoxCachedSeries(upSym, `session_${sessionDate}`);
+    if (cachedSession && cachedSession.candles.length >= 12) {
+      applyCandlesToSpark(ySym, cachedSession.candles, sessionDate, dailyKey, {
+        ...(prevEntry || {
+          sym: ySym,
+          ltp: q.ltp,
+          prev,
+          open: q.open,
+          high: q.high,
+          low: q.low,
+          time: q.timestamp || nowSec,
+          timestamps: [],
+          closes: [],
+        }),
+        prev,
+        volume: q.volume,
+        vwap: q.vwap,
+      });
+      // Still hydrate daily if daily series isn't from Upstox yet
+      const d = MARKET_STATE.daily.get(dailyKey);
+      if (!d || d.source !== "upstox_readonly") needsHydration = true;
+      continue;
+    }
+
+    // Not yet cached: NEVER write a 2-point straight diagonal line!
+    // Build a temporary OHLC-anchored multi-point bridge aligned strictly to real quote O/H/L/LTP
+    // until the background Upstox v3 1m/5m hydrator replaces it with real candles.
+    needsHydration = true;
+    const bridge = buildTempOhlcBridge(upSym, sessionDate, q.open, q.high, q.low, q.ltp, q.volume);
+    MARKET_STATE.spark.set(ySym, {
+      sym: ySym,
+      ltp: q.ltp,
+      prev,
+      open: q.open,
+      high: q.high,
+      low: q.low,
+      time: bridge.timestamps[bridge.timestamps.length - 1],
+      timestamps: bridge.timestamps,
+      opens: bridge.opens,
+      highs: bridge.highs,
+      lows: bridge.lows,
+      closes: bridge.closes,
+      volumes: bridge.volumes,
+      volume: q.volume,
+      vwap: q.vwap,
+      live: true,
+      source: "upstox_readonly",
+      sessionDate,
+      hasFullIntraday: false,
+    });
+  }
+
+  recomputeSnapshots();
+  MARKET_STATE.errors = 0;
+
+  if (needsHydration || isLive) {
+    hydrateUpstoxSessionInBackground(sessionDate, isLive).catch(() => {});
+  }
+
+  return true;
+}
 
 export async function refreshLiveSpark(includeStocks = true): Promise<void> {
-  if (refreshInFlight || Date.now() < MARKET_STATE.yahooCooldownUntil) return;
+  if (refreshInFlight) return;
   refreshInFlight = (async () => {
     try {
+      await checkSessionLifecycle();
+
+      // 1. If Upstox Read-Only is active, update via batch Full Market Quote v2 + full 1m/5m intraday hydration
+      if (brokerManager.isUpstoxEffective()) {
+        const ok = await refreshLiveFromUpstox(includeStocks);
+        if (ok) return;
+        // Fall through cleanly to Yahoo Finance if Upstox returned 401 or budget cap
+      }
+
+      if (Date.now() < MARKET_STATE.yahooCooldownUntil) return;
+
       const idxSyms = Array.from(new Set([...Object.values(SM_INDICES), ...Object.values(YAHOO_INDICES)]));
       const stockSyms = includeStocks ? STOCK_LIST.map((s) => `${s.sym}.NS`) : [];
       const allSyms = [...idxSyms, ...stockSyms];
@@ -844,7 +1660,31 @@ export async function refreshLiveSpark(includeStocks = true): Promise<void> {
         try {
           const got = await fetchSparkBatch(allSyms.slice(i, i + 20));
           for (const [k, v] of got.entries()) {
-            MARKET_STATE.spark.set(k, v);
+            const existing = MARKET_STATE.spark.get(k);
+            // Outside live hours, never overwrite a full EOD curve with an empty/short spark response
+            if (MARKET_STATE.sessionPhase !== "live" && v.timestamps.length < 5 && existing && existing.timestamps.length >= 12) {
+              continue;
+            }
+            const dailyKey = dailyKeyForYahooSym(k);
+            const sessDate = v.timestamps.length ? istDateStr(v.timestamps[v.timestamps.length - 1]) : MARKET_STATE.activeSessionDate;
+            if (k === "^NSEI" && sessDate && MARKET_STATE.sessionPhase !== "live") {
+              MARKET_STATE.activeSessionDate = sessDate;
+            }
+            const existingLivePrev = existing?.live && existing.source !== "seed" ? existing.prev : null;
+            const safePrev = resolvePrevClose(
+              dailyKey,
+              MARKET_STATE.activeSessionDate,
+              v.prev,
+              Math.abs(v.prev - v.ltp) > 1e-6,
+              v.ltp,
+              existingLivePrev
+            );
+            MARKET_STATE.spark.set(k, {
+              ...v,
+              prev: safePrev,
+              sessionDate: sessDate,
+              hasFullIntraday: v.timestamps.length >= 12,
+            });
           }
           if (got.size > 0) recomputeSnapshots();
         } catch {
@@ -863,14 +1703,20 @@ export async function refreshLiveSpark(includeStocks = true): Promise<void> {
 export function startMarketLoops(): void {
   // 1. Seed full baseline immediately so dashboard renders in <50ms with zero empty screens
   seedInitialMarket();
-  // 2. Politely overlay live Yahoo Finance Spark quotes in the background
+  // 2. Clear chart cache and trigger clean refresh whenever user switches between Yahoo & Upstox
+  brokerManager.onProviderChange(() => {
+    clearChartCache();
+    upstoxHydratedSessionKey = "";
+    refreshLiveSpark(true).catch(() => {});
+  });
+  // 3. Politely overlay live quotes in the background
   setTimeout(() => {
     refreshLiveSpark(true).catch(() => {});
   }, 800);
-  // 3. Periodic live refresh (respectful interval)
+  // 4. Periodic live refresh & 09:15 IST session lifecycle watcher
   setInterval(() => {
     refreshLiveSpark(true).catch(() => {});
-  }, marketStatus() === "open" ? 45_000 : 180_000);
+  }, 45_000);
 }
 
 // ==================== API PAYLOAD BUILDERS ====================
@@ -906,9 +1752,24 @@ export function getSmartMoneySnapshot(includePaths = true) {
     .sort((a, b) => a.rank - b.rank)
     .map((r) => r.sym);
 
+  let lastBarMin = 0;
+  for (const r of MARKET_STATE.stocks.values()) {
+    if (r.path && r.path.length) {
+      const m = r.path[r.path.length - 1][0];
+      if (m > lastBarMin) lastBarMin = m;
+    }
+  }
+  const mkt = marketStatus();
+  if (lastBarMin <= 0) lastBarMin = mkt === "open" ? Math.max(1, Math.min(375, sessionMinute(Math.floor(Date.now() / 1000)))) : 375;
+
   return {
     time: MARKET_STATE.time,
-    market: marketStatus(),
+    market: mkt,
+    sessionDate: MARKET_STATE.activeSessionDate,
+    sessionLabel: formatShortSessionDate(MARKET_STATE.activeSessionDate),
+    sessionPhase: MARKET_STATE.sessionPhase,
+    lastBarMin: Math.min(375, lastBarMin),
+    datafeed: brokerManager.getEffectiveProvider(),
     errors: MARKET_STATE.errors,
     indices: MARKET_STATE.smIndices,
     stocks,
@@ -1488,9 +2349,18 @@ export function getTickPayload(syms: string[]) {
 
 export async function getLiveQuote(symRaw: string) {
   const sym = symRaw.toUpperCase();
+  const provider = brokerManager.getEffectiveProvider();
   const idx = MARKET_STATE.smIndices[sym];
-  if (idx) return { ltp: idx.ltp, time: Math.floor(Date.now() / 1000), prev: idx.prev };
+  if (idx) return { ltp: idx.ltp, time: Math.floor(Date.now() / 1000), prev: idx.prev, source: provider };
   const live = MARKET_STATE.stocks.get(sym);
-  if (live) return { ltp: live.ltp, time: Math.floor(Date.now() / 1000), prev: live.prev };
-  return { ltp: BASE_PRICES[sym] || 1000, time: Math.floor(Date.now() / 1000), prev: BASE_PRICES[sym] || 1000 };
+  if (live) {
+    return {
+      ltp: live.ltp,
+      time: Math.floor(Date.now() / 1000),
+      prev: live.prev,
+      ...(live.vwap ? { vwap: live.vwap } : {}),
+      source: provider,
+    };
+  }
+  return { ltp: BASE_PRICES[sym] || 1000, time: Math.floor(Date.now() / 1000), prev: BASE_PRICES[sym] || 1000, source: "seed" };
 }
