@@ -55,15 +55,26 @@ main{padding:4px 22px 24px}
 .col{display:flex;flex-direction:column;gap:3px;min-width:0}
 .tile{position:relative;flex:1;border:1px solid var(--upmid);background:var(--upbg);border-radius:3px;overflow:hidden;cursor:pointer;transition:opacity .15s;min-height:0}
 .tile.bear{border-color:var(--downmid);background:var(--downbg)}
-.tile canvas{position:absolute;inset:0;width:100%;height:100%}
+.tile canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0}
 .tile .lab{position:absolute;left:3px;top:3px;background:rgba(255,255,255,.92);border-radius:2px;padding:1px 4px 2px;z-index:2;max-width:70%}
 .tile .lab b{font:700 11.5px "Barlow Condensed";letter-spacing:.3px;display:block;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile .lab span{font-size:10px}
 .tile .rk{position:absolute;right:3px;top:50%;transform:translateY(-50%);border:1px solid currentColor;border-radius:2px;font-size:9px;padding:0 3px;background:#fff;z-index:2}
 .tile .px{position:absolute;right:0;bottom:16%;background:var(--ink);color:#fff;font-size:9.5px;font-weight:700;padding:1px 4px;z-index:2}
-.tile.big .lab b{font-size:17px}.tile.big .lab span{font-size:12.5px}
-.tile.big .det{position:absolute;left:0;right:0;bottom:0;background:#fff;font-size:9.5px;padding:3px 6px;line-height:1.45;z-index:2}
-.tile.big .logo{display:inline-flex;width:22px;height:22px;border-radius:5px;border:1px solid var(--line);align-items:center;justify-content:center;font-size:9px;font-weight:700;margin-right:5px;vertical-align:middle;background:#fff}
+.tile.big{display:flex;flex-direction:column;justify-content:space-between;padding:4px 5px}
+.tile.big .t-top{position:relative;z-index:2;display:flex;align-items:flex-start;justify-content:space-between;gap:4px;min-height:42px}
+.tile.big .t-left{display:flex;align-items:flex-start;gap:4px;min-width:0;flex:1;background:rgba(255,255,255,.92);border-radius:3px;padding:2px 5px}
+.tile.big .t-meta{min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.1}
+.tile.big .t-sym{font:700 14.5px "Barlow Condensed";letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;color:var(--ink)}
+.tile.big .t-sub{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;margin-top:2px;white-space:nowrap;overflow:hidden}
+.tile.big .t-sub .pct{font-size:11px;font-weight:700}
+.tile.big .t-right{flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.tile.big .t-right .laya-ft{position:static;display:inline-block;line-height:1.15;padding:1px 4px;font-size:8.5px;white-space:nowrap}
+.tile.big .t-right .rk{position:static;transform:none;display:inline-block;line-height:1.15;font-size:8.5px;padding:0 3px}
+.tile.big .t-right .px{position:static;display:inline-block;border-radius:2px;line-height:1.15;padding:1px 4px;font-size:9px;white-space:nowrap}
+.tile.big .det{position:relative;left:auto;right:auto;bottom:auto;z-index:2;margin-top:auto;background:rgba(255,255,255,.95);border-radius:2px;padding:2px 5px;font-size:9px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.big .det-ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.big .logo{display:inline-flex;flex-shrink:0;width:20px;height:20px;border-radius:4px;border:1px solid var(--line);align-items:center;justify-content:center;font-size:9px;font-weight:700;background:#fff}
 .stars{font-size:8px;letter-spacing:1px}
 .tile.dim,.chip.dim{opacity:.25}
 .tile.hl{outline:2px solid var(--ink);z-index:3}
@@ -406,10 +417,56 @@ function tileHTML(s, big) {
     ? (intel.variation === "ADDED" ? (side === "bull" ? "new" : "bear-new") : (OSC_MODE ? "osc-pill" : ""))
     : "";
   const layaPill = intel ? `<span class="laya-ft ${pillCls}">${intel.variation === "ADDED" ? "+NEW " : ""}FT ${intel.followThroughProb}%</span>` : "";
-  const det = big ? `<div class="det">ST ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</b> ${st.time}` : "–"}${intel ? ` · <b style="color:${OSC_MODE ? "#7c2d12" : "#1e3a8a"}">${esc(intel.action)}</b>` : ""}${OSC_MODE && intel ? `<br>OSC <b>${esc(xTsiShort(intel.xTsiState, intel.xTsiBarsAgo))}</b> · HR ${intel.headroomPts}pts · ${esc(intel.macroBias)}` : ""}${r.ob ? `<br>OB ${Math.abs(r.ob.dist_pct)}% ${r.ob.dist_pct < 0 ? "below" : "above"}` : ""}${r.fvg ? `<br>FVG ${Math.abs(r.fvg.dist_pct)}% ${r.fvg.dist_pct < 0 ? "below" : "above"}` : ""}<br>LIQ ${s.liq && s.liq.length ? `<span style="color:var(--gold)">${s.liq.join(" + ")} swept</span>` : "not swept"}</div>` : "";
-  return `<div class="tile ${side} ${big ? "big" : ""}" data-s="${s.sym}" data-k="t:${s.sym}" data-v="${s.ltp}">
-    <canvas></canvas>${layaPill}<div class="lab">${big ? `<span class="logo" style="color:${side === "bull" ? "var(--up)" : "var(--down)"}">${esc(s.sym[0])}</span>` : ""}<b style="display:inline">${esc(s.sym)}</b><br><span class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</span>${big ? `<br><span class="stars ${side === "bull" ? "up" : "down"}">${"●".repeat(stars)}<span style="opacity:.25">${"●".repeat(5 - stars)}</span></span>` : `<br>${tag}`}</div>
-    <span class="rk ${side === "bull" ? "up" : "down"}">${String(s.rank).padStart(2, "0")}</span>${big || s.rank <= 7 ? `<span class="px" ${big ? 'style="bottom:46%"' : ""}>${s.ltp.toLocaleString("en-IN", {minimumFractionDigits: 2})}</span>` : ""}${det}</div>`;
+  if (big) {
+    const obPart = r.ob ? `OB ${Math.abs(r.ob.dist_pct)}%${r.ob.dist_pct < 0 ? "↓" : "↑"}` : "";
+    const fvgPart = r.fvg ? `FVG ${Math.abs(r.fvg.dist_pct)}%${r.fvg.dist_pct < 0 ? "↓" : "↑"}` : "";
+    const zoneLine = [obPart, fvgPart].filter(Boolean).join(" · ");
+    const shortBld = (b) => {
+      if (!b || b === "Neutral") return "";
+      if (b === "Long Buildup") return "Long Bld";
+      if (b === "Short Buildup") return "Short Bld";
+      if (b === "Short Covering") return "Short Cov";
+      if (b === "Long Unwinding") return "Long Unw";
+      if (b === "Long Accumulation") return "Long Acc";
+      if (b === "Short Distribution") return "Short Dist";
+      return b;
+    };
+    const liqTxt = s.liq && s.liq.length ? `<span style="color:var(--gold)">${s.liq.join("+")} swept</span>` : "not swept";
+    const flowTxt = OSC_MODE && intel
+      ? ` · ${esc(shortBld(intel.buildup) || `RVOL ${intel.rvol}×`)}${intel.oiChangePct != null ? ` ${intel.oiChangePct > 0 ? "+" : ""}${intel.oiChangePct}% OI` : intel.rvol ? ` ${intel.rvol}×` : ""}`
+      : "";
+    const detLines = [
+      `ST ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</b> ${st.time}` : "–"}${intel ? ` · <b style="color:${OSC_MODE ? "#7c2d12" : "#1e3a8a"}">${esc(intel.action)}</b>` : ""}`,
+      OSC_MODE && intel ? `OSC <b>${esc(xTsiShort(intel.xTsiState, intel.xTsiBarsAgo))}</b> · HR ${intel.headroomPts}pts · ${esc(intel.macroBias)}` : "",
+      zoneLine,
+      `LIQ ${liqTxt}${flowTxt}`,
+    ].filter(Boolean).slice(0, 4);
+    const det = `<div class="det">${detLines.map(ln => `<div class="det-ln">${ln}</div>`).join("")}</div>`;
+    return `<div class="tile ${side} big" data-s="${s.sym}" data-k="t:${s.sym}" data-v="${s.ltp}">
+      <canvas></canvas>
+      <div class="t-top">
+        <div class="t-left">
+          <span class="logo" style="color:${side === "bull" ? "var(--up)" : "var(--down)"}">${esc(s.sym[0])}</span>
+          <div class="t-meta">
+            <b class="t-sym" title="${esc(s.sym)}">${esc(s.sym)}</b>
+            <div class="t-sub">
+              <span class="pct ${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</span>
+              <span class="stars ${side === "bull" ? "up" : "down"}">${"●".repeat(stars)}<span style="opacity:.25">${"●".repeat(5 - stars)}</span></span>
+            </div>
+          </div>
+        </div>
+        <div class="t-right">
+          ${layaPill}
+          <span class="rk ${side === "bull" ? "up" : "down"}">${String(s.rank).padStart(2, "0")}</span>
+          <span class="px">${s.ltp.toLocaleString("en-IN", {minimumFractionDigits: 2})}</span>
+        </div>
+      </div>
+      ${det}
+    </div>`;
+  }
+  return `<div class="tile ${side}" data-s="${s.sym}" data-k="t:${s.sym}" data-v="${s.ltp}">
+    <canvas></canvas>${layaPill}<div class="lab"><b style="display:inline">${esc(s.sym)}</b><br><span class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</span><br>${tag}</div>
+    <span class="rk ${side === "bull" ? "up" : "down"}">${String(s.rank).padStart(2, "0")}</span>${s.rank <= 7 ? `<span class="px">${s.ltp.toLocaleString("en-IN", {minimumFractionDigits: 2})}</span>` : ""}</div>`;
 }
 function tiles() {
   const g = G, half = (g.Hs - 6) / 2;
@@ -664,7 +721,7 @@ function tip(s, e) {
   const intel = getIntel(s);
   const intelHtml = intel
     ? OSC_MODE
-      ? `<br><span style="color:#7c2d12;font-weight:700">OSC ${esc(intel.action)}</span> · FT ${intel.followThroughProb}% · Trap ${intel.trapRisk}%<br><span>${esc(xTsiShort(intel.xTsiState, intel.xTsiBarsAgo))} · Macro ${esc(intel.macroBias)} (${intel.macroScore}%) · HR ${intel.headroomPts}pts</span><br><span class="muted">1H WT ${intel.htfWt1} · 1H TSI ${intel.htfTsi} · RVOL ${intel.rvol}× · ${esc(intel.buildup)}</span><br><span class="muted">Primary #${intel.primaryRank ?? "–"} → Osc #${intel.oscRank ?? "–"} · ${esc(intel.regime)}</span>`
+      ? `<br><span style="color:#7c2d12;font-weight:700">OSC ${esc(intel.action)}</span> · FT ${intel.followThroughProb}% · Trap ${intel.trapRisk}%<br><span>${esc(xTsiShort(intel.xTsiState, intel.xTsiBarsAgo))}${intel.xTsi15mState ? ` · 15m ${esc(xTsiShort(intel.xTsi15mState))}` : ""} · Macro ${esc(intel.macroBias)} (${intel.macroScore}%) · HR ${intel.headroomPts}pts</span><br><span class="muted">1H WT ${intel.htfWt1} · 1H TSI ${intel.htfTsi} · RVOL ${intel.rvol}× · ${esc(intel.buildup)}${intel.oiChangePct != null ? ` (${intel.oiChangePct > 0 ? "+" : ""}${intel.oiChangePct}% OI)` : ""}${intel.futuresBasisPct != null ? ` · Basis ${intel.futuresBasisPct > 0 ? "+" : ""}${intel.futuresBasisPct}%` : ""}</span><br><span class="muted">Primary #${intel.primaryRank ?? "–"} → Osc #${intel.oscRank ?? "–"} · ${esc(intel.regime)}</span>`
       : `<br><span style="color:#1e3a8a;font-weight:700">LAYA ${esc(intel.action)}</span> · FT ${intel.followThroughProb}% · Trap ${intel.trapRisk}%<br><span class="muted">Primary #${intel.primaryRank ?? "–"} → Laya #${intel.layaRank ?? "–"} · ${esc(intel.regime)}</span>`
     : "";
   t.innerHTML = `<b>${esc(s.sym)}</b> <span class="muted">· ${esc(s.sector)}</span><br>₹${s.ltp.toLocaleString("en-IN", {minimumFractionDigits: 2})} · <span class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</span><br>
@@ -1026,8 +1083,8 @@ function sliceSnapshotAt(rawD, atMin) {
         + (counterMacroRejected ? 1.45 : -0.3) + (xTsiAgainst ? 1.05 : xTsiFresh ? -0.55 : 0)
         + (structConflict ? 0.9 : -0.25) + (vwapChasing ? 1.0 : -0.15);
 
-      const ft = Math.round(sigT(ftLogit, 0.92) * 100);
-      const rawTr = Math.round(sigT(trLogit, 0.92) * 100);
+      const ft = Math.round(sigT(ftLogit, 1.45) * 100);
+      const rawTr = Math.round(sigT(trLogit, 1.35) * 100);
       const tr = noHeadroomHard ? Math.max(62, rawTr) : rawTr;
       const abstained = noHeadroomHard || counterMacroRejected || xTsiAgainst || tr >= 58 || ft < 50 || pillars <= 1;
       const action = abstained ? "ABSTAIN" : isBull ? (ft >= 72 && tr <= 34 ? "STRONG LONG" : "LONG") : (ft >= 72 && tr <= 34 ? "STRONG SHORT" : "SHORT");
@@ -1502,8 +1559,8 @@ function fastRender() {
   document.querySelectorAll(".tile[data-s]").forEach(t => {
     const s = BY[t.dataset.s]; if (!s) return;
     t.dataset.v = s.ltp;
-    const sp = t.querySelector(".lab > span.up:not(.stars), .lab > span.down:not(.stars)");
-    if (sp) { sp.textContent = pc(s.pct); sp.className = s.pct >= 0 ? "up" : "down"; }
+    const sp = t.querySelector(".t-sub .pct, .lab > span.up:not(.stars), .lab > span.down:not(.stars)");
+    if (sp) { sp.textContent = pc(s.pct); sp.className = (sp.classList.contains("pct") ? "pct " : "") + (s.pct >= 0 ? "up" : "down"); }
     const px = t.querySelector(".px"); if (px) px.textContent = s.ltp.toLocaleString("en-IN", {minimumFractionDigits: 2});
   });
   flash(); ANIM.from = {}; draw(); beads();          // ticks arrive 4x a second: one redraw each, no tween in between

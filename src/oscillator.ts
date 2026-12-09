@@ -1,6 +1,6 @@
 import { MARKET_STATE, getSmartMoneySnapshot, type LiveStockRow } from "./market.ts";
 import { type Candle } from "./smc.ts";
-import { istDateStr, sessionMinute } from "./universe.ts";
+import { STOCK_LIST, istDateStr, sessionMinute } from "./universe.ts";
 import { brokerManager } from "../server/brokers/brokerManager.ts";
 import { aggregateDailyCandles, upstoxRateLimiter } from "../server/brokers/upstoxAdapter.ts";
 import { readUpstoxCachedSeries } from "../server/brokers/upstoxCache.ts";
@@ -24,8 +24,8 @@ const TSI_LONG = 25;
 const TSI_SIG = 13;
 const TSI_NORM_LEN = 100;
 
-const TEMP_CHOICE = 0.85;
-const TEMP_NOUL = 0.92;
+const TEMP_CHOICE = 0.95;
+const TEMP_NOUL = 1.45; // Recalibrated so Institutional setups spread realistically across 72%–88% (no 99% saturation)
 
 export type OscAction = "STRONG LONG" | "LONG" | "SHORT" | "STRONG SHORT" | "ABSTAIN";
 export type OscRegime =
@@ -53,7 +53,7 @@ export interface OscDecision {
   choiceConfidence: number;  // 0..100
   abstained: boolean;
   oscScore: number;          // tournament composite score (0..100)
-  pillarsAligned: number;    // out of 5 pillars (Macro, X-TSI, Headroom, RVOL/OrderBook, SMC)
+  pillarsAligned: number;    // out of 5 pillars (Macro, X-TSI, Headroom, RVOL/OrderBook/OI, SMC)
   reason: string;
   primaryRank: number | null;
   primarySide: "bull" | "bear";
@@ -63,6 +63,8 @@ export interface OscDecision {
   // Oscillator & Upstox internals telemetry
   xTsiState: XTsiState;
   xTsiBarsAgo: number | null;
+  xTsi15mState: XTsiState;
+  xTsi15mAccelerating: boolean;
   headroomPts: number;
   macroBias: "BULL" | "BEAR" | "NEUTRAL";
   macroScore: number;
@@ -78,8 +80,15 @@ export interface OscDecision {
   rvol: number;
   vwapDistAtr: number;
   vwapDistSigma: number;
+  vwapAligned: boolean;
   buildup: string;
-  depthImbalance: number | null; // -100..+100 (% buy bias)
+  oiChangePct: number | null;
+  futuresBasisPct: number | null;
+  depthImbalance: number | null; // -100..+100 (% EMA-smoothed buy bias)
+  spreadPct: number | null;
+  wideSpreadRisk: boolean;
+  pdhTrap: boolean;
+  pdlReclaim: boolean;
   circuitRisk: boolean;
 }
 
@@ -556,10 +565,50 @@ function getCausalDailyForOsc(
 }
 
 /**
+ * Builds causally stitched 15m candles up to `dateKey` using real disk-cached Upstox 15m candles
+ * overlaid with the current/historical session's 5m->15m resampled bars. Zero synthetic bars mixed in.
+ */
+function buildCausal15mCandles(
+  sym: string,
+  session5m: Candle[],
+  dateKey: string
+): Candle[] {
+  const session15m = resampleIntradayCandles(session5m, 15);
+  const byTime = new Map<number, Candle>();
+
+  const cached15 = readUpstoxCachedSeries(sym, "15m");
+  if (cached15 && cached15.candles.length >= 10) {
+    for (const c of cached15.candles) {
+      if (istDateStr(c.time) < dateKey) {
+        byTime.set(c.time, c);
+      }
+    }
+  } else {
+    // Fallback to cached 5m resampled to 15m if 15m cache not hydrated yet
+    const cached5 = readUpstoxCachedSeries(sym, "5m");
+    if (cached5 && cached5.candles.length >= 24) {
+      const prior5 = cached5.candles.filter((c) => istDateStr(c.time) < dateKey);
+      for (const c of resampleIntradayCandles(prior5, 15)) {
+        byTime.set(c.time, c);
+      }
+    }
+  }
+
+  for (const c of session15m) {
+    byTime.set(c.time, c);
+  }
+
+  return Array.from(byTime.values())
+    .sort((a, b) => a.time - b.time)
+    .slice(-300);
+}
+
+/**
  * Builds causally stitched 1H (HTF1) candles up to `dateKey` using:
- *  1. Real disk-cached Upstox 60m candles (0 API calls) whenever available, OR
- *  2. Real daily-OHLC-anchored hourly warm-up from the prior 18 real trading sessions,
- *  3. Overlaid with the current/historical session's real 5m->60m resampled candles.
+ *  1. Direct resampling from disk-cached Upstox 15m candles (real OHLCV, halves API calls!), OR
+ *  2. Real disk-cached Upstox 60m candles, OR
+ *  3. Daily-OHLC warm-up ONLY when neither 15m nor 60m disk cache exists yet,
+ *  4. Overlaid with the current/historical session's real 5m->60m resampled candles.
  */
 function buildCausal1HCandles(
   sym: string,
@@ -570,21 +619,33 @@ function buildCausal1HCandles(
   const session1h = resampleIntradayCandles(session5m, 60);
   const byTime = new Map<number, Candle>();
 
-  // 1. Check real Upstox 60m disk cache first (strictly <= dateKey)
-  const cached60 = readUpstoxCachedSeries(sym, "60m");
+  // 1. Prefer resampling directly from real Upstox 15m disk cache (gives real 15m + 1H from 1 cache file!)
   let priorCount = 0;
-  if (cached60 && cached60.candles.length >= 25) {
-    for (const c of cached60.candles) {
-      const d = istDateStr(c.time);
-      if (d < dateKey) {
-        byTime.set(c.time, c);
-        priorCount++;
+  const cached15 = readUpstoxCachedSeries(sym, "15m");
+  if (cached15 && cached15.candles.length >= 60) {
+    const prior15 = cached15.candles.filter((c) => istDateStr(c.time) < dateKey);
+    const resampled1h = resampleIntradayCandles(prior15, 60);
+    for (const c of resampled1h) {
+      byTime.set(c.time, c);
+      priorCount++;
+    }
+  }
+
+  // 2. Fallback to real Upstox 60m disk cache if 15m cache isn't hydrated yet
+  if (priorCount < 30) {
+    const cached60 = readUpstoxCachedSeries(sym, "60m");
+    if (cached60 && cached60.candles.length >= 25) {
+      for (const c of cached60.candles) {
+        if (istDateStr(c.time) < dateKey && !byTime.has(c.time)) {
+          byTime.set(c.time, c);
+          priorCount++;
+        }
       }
     }
   }
 
-  // 2. If cached 60m has < 35 prior bars, warm up from real prior daily OHLCV (last 18 trading days)
-  if (priorCount < 35 && priorDaily.length >= 5) {
+  // 3. Only if neither 15m nor 60m cache has >= 30 prior bars, use daily-OHLC warm-up until background hydrator finishes
+  if (priorCount < 30 && priorDaily.length >= 5) {
     const warm = synthesizeHourlyFromDaily(priorDaily.slice(-18));
     for (const c of warm) {
       if (!byTime.has(c.time)) {
@@ -593,7 +654,7 @@ function buildCausal1HCandles(
     }
   }
 
-  // 3. Overlay current session's real resampled 1H bars
+  // 4. Overlay current session's real resampled 1H bars
   for (const c of session1h) {
     byTime.set(c.time, c);
   }
@@ -604,31 +665,21 @@ function buildCausal1HCandles(
 }
 
 /**
- * Builds causally stitched 5m (CTF) candles with a clean prior-session warm-up so WaveTrend(7,18)
- * and dynamic TSI scaling are already settled right from 09:15 open.
+ * Builds causally stitched 5m (CTF) candles using strictly genuine 5m intervals ONLY.
+ * NEVER mixes 60m synthetic hourly bars into the 5m series (keeps WT(7,18) & TSI_NORM_LEN=100 uncorrupted).
  */
 function buildCausal5mCandles(
   sym: string,
   session5m: Candle[],
-  priorDaily: Candle[],
   dateKey: string
 ): Candle[] {
   const byTime = new Map<number, Candle>();
   const cached5m = readUpstoxCachedSeries(sym, "5m");
-  let priorCount = 0;
-  if (cached5m && cached5m.candles.length >= 40) {
+  if (cached5m && cached5m.candles.length >= 20) {
     for (const c of cached5m.candles) {
       if (istDateStr(c.time) < dateKey) {
         byTime.set(c.time, c);
-        priorCount++;
       }
-    }
-  }
-  if (priorCount < 30 && priorDaily.length >= 2) {
-    // Minimal 2-day OHLC warm-up bridged smoothly to prior close
-    const warmHours = synthesizeHourlyFromDaily(priorDaily.slice(-3));
-    for (const h of warmHours) {
-      if (!byTime.has(h.time)) byTime.set(h.time, h);
     }
   }
   for (const c of session5m) {
@@ -639,41 +690,56 @@ function buildCausal5mCandles(
     .slice(-220);
 }
 
-// ==================== BUDGET-SAFE BACKGROUND 60M HYDRATION ====================
+// ==================== BUDGET-SAFE BACKGROUND 15M UNIVERSE HYDRATION ====================
+// Caches 15m candles (last ~20-28 days in 1 single API call per symbol) across the full STOCK_LIST,
+// then resamples 60m directly from cached 15m candles (halving API calls & eliminating synthetic 1H distortion).
 
-let osc60mHydrationInFlight: Promise<void> | null = null;
-let osc60mLastRunAt = 0;
+let osc15mHydrationInFlight: Promise<void> | null = null;
+let osc15mLastRunAt = 0;
 
-function hydrateTopMovers60mInBackground(syms: string[]): void {
-  if (osc60mHydrationInFlight) return;
+function hydrateUniverse15mInBackground(prioritySyms: string[]): void {
+  if (osc15mHydrationInFlight) return;
   if (!brokerManager.isUpstoxEffective()) return;
-  if (Date.now() - osc60mLastRunAt < 10 * 60 * 1000) return;
+  if (Date.now() - osc15mLastRunAt < 5 * 60 * 1000) return;
 
-  const missing = syms.filter((sym) => {
-    const c = readUpstoxCachedSeries(sym, "60m");
-    return !c || c.candles.length < 40 || Date.now() - c.updatedAt > 60 * 60 * 1000;
+  // Prioritize Top 40 movers first, followed by the full STOCK_LIST universe
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const s of [...prioritySyms, ...STOCK_LIST.map((x) => x.sym)]) {
+    if (!seen.has(s)) {
+      seen.add(s);
+      ordered.push(s);
+    }
+  }
+
+  const missing = ordered.filter((sym) => {
+    const c = readUpstoxCachedSeries(sym, "15m");
+    // Refresh if missing, too short (< 120 15m bars ≈ 5 days), or stale (> 45 min during live / > 4h closed)
+    const staleMs = MARKET_STATE.sessionPhase === "live" ? 45 * 60 * 1000 : 4 * 60 * 60 * 1000;
+    return !c || c.candles.length < 120 || Date.now() - c.updatedAt > staleMs;
   });
   if (!missing.length) {
-    osc60mLastRunAt = Date.now();
+    osc15mLastRunAt = Date.now();
     return;
   }
 
-  osc60mLastRunAt = Date.now();
-  osc60mHydrationInFlight = (async () => {
+  osc15mLastRunAt = Date.now();
+  osc15mHydrationInFlight = (async () => {
     try {
-      for (const sym of missing.slice(0, 35)) {
+      for (const sym of missing) {
         if (!brokerManager.isUpstoxEffective()) break;
         const budget = upstoxRateLimiter.getBudgetStats();
-        // Strictly preserve shared-token reserve for live quotes & BackTestAlgo
-        if (budget.remaining30m <= 100) break;
+        // Strictly preserve shared-token reserve (>110 calls) for live quotes & BackTestAlgo
+        if (budget.remaining30m <= 110) break;
         try {
-          await brokerManager.fetchCandles(sym, "60m", 45);
+          // 28 calendar days fits in 1 single Upstox v3 15m historical chunk (~20 trading days = ~500 15m bars = ~140 1H bars)
+          await brokerManager.fetchCandles(sym, "15m", 28);
         } catch {
           // Non-fatal
         }
       }
     } finally {
-      osc60mHydrationInFlight = null;
+      osc15mHydrationInFlight = null;
     }
   })();
 }
@@ -727,10 +793,10 @@ function evaluateOscillatorForStock(
   const priorDaily = dailyCandles.filter((c) => istDateStr(c.time) < dateKey);
   const atr14 = calcAtr14(dailyCandles.length >= 2 ? dailyCandles : session5m);
 
-  // 1. Compute CTF (5m), Optional 15m, HTF1 (1H / 60m), Macro 1D, and Macro 1W oscillators
-  const ctf5m = buildCausal5mCandles(s.sym, session5m, priorDaily, dateKey);
+  // 1. Compute pure-interval CTF (5m), 15m, HTF1 (1H resampled from cached 15m), Macro 1D, and Macro 1W oscillators
+  const ctf5m = buildCausal5mCandles(s.sym, session5m, dateKey);
+  const ctf15m = buildCausal15mCandles(s.sym, session5m, dateKey);
   const htf1h = buildCausal1HCandles(s.sym, session5m, priorDaily, dateKey);
-  const ctf15m = resampleIntradayCandles(ctf5m, 15);
   const weeklyCandles = aggregateDailyCandles(dailyCandles, "1w");
 
   const osc5m = computeWaveTrendAndTsi(ctf5m);
@@ -743,9 +809,14 @@ function evaluateOscillatorForStock(
   const wt1_5m = last5 >= 0 ? osc5m.wt1[last5] : 0;
   const wt2_5m = last5 >= 0 ? osc5m.wt2[last5] : 0;
 
+  // 15m X-TSI Intraday Precision Trigger + Slope Acceleration
+  const xTsi15m = detectXTsiCross(osc15m.scaledTsi, osc15m.scaledTsiSig, 3);
   const last15 = osc15m.scaledTsi.length - 1;
-  const tsi15mBull = last15 >= 0 && osc15m.scaledTsi[last15] > osc15m.scaledTsiSig[last15];
-  const tsi15mBear = last15 >= 0 && osc15m.scaledTsi[last15] < osc15m.scaledTsiSig[last15];
+  const spread15Now = last15 >= 0 ? osc15m.scaledTsi[last15] - osc15m.scaledTsiSig[last15] : 0;
+  const spread15Prev = last15 >= 1 ? osc15m.scaledTsi[last15 - 1] - osc15m.scaledTsiSig[last15 - 1] : spread15Now;
+  const tsi15mBullAccel = spread15Now > 0 && spread15Now > spread15Prev + 0.05;
+  const tsi15mBearAccel = spread15Now < 0 && spread15Now < spread15Prev - 0.05;
+  const hasReal15m = ctf15m.length >= 10;
 
   const last1h = osc1h.wt1.length - 1;
   const htfWt1 = last1h >= 0 ? osc1h.wt1[last1h] : 0;
@@ -753,7 +824,7 @@ function evaluateOscillatorForStock(
   const htfTsi = last1h >= 0 ? osc1h.scaledTsi[last1h] : 0;
   const htfTsiSig = last1h >= 0 ? osc1h.scaledTsiSig[last1h] : 0;
 
-  // Recent 8-bar HTF1 pullback depth (checks whether 1H actually pulled back before crossing!)
+  // Recent 8-bar HTF1 pullback depth (checks whether 1H actually pulled back before crossing)
   const lookStart = Math.max(0, last1h - 7);
   let minHtfWtRecent = htfWt1;
   let maxHtfWtRecent = htfWt1;
@@ -766,10 +837,10 @@ function evaluateOscillatorForStock(
     if (osc1h.scaledTsi[i] > maxHtfTsiRecent) maxHtfTsiRecent = osc1h.scaledTsi[i];
   }
 
-  // ONLY indicator trigger: X TSI (HTF1 scaled_tsi crossing scaled_tsi_sig)
+  // Primary Setup Trigger: 1H X-TSI cross (htf1_scaled_tsi crossing htf1_scaled_tsi_sig)
   const xTsi = detectXTsiCross(osc1h.scaledTsi, osc1h.scaledTsiSig, 3);
 
-  // 2. Macro Trend Anchor (Highest Weight ~35-40%): 1D + 1W WaveTrend + 1D TSI + 20EMA/50SMA/200SMA + Sector Tailwind
+  // 2. Macro Trend Anchor (Highest Weight ~38%): 1D + 1W WaveTrend + 1D TSI + 20EMA/50SMA/200SMA + Sector Tailwind
   const last1d = osc1d.wt1.length - 1;
   const dailyWt1 = last1d >= 0 ? osc1d.wt1[last1d] : 0;
   const dailyWt2 = last1d >= 0 ? osc1d.wt2[last1d] : 0;
@@ -797,7 +868,6 @@ function evaluateOscillatorForStock(
   const secPct = sectorPctMap.get(s.sector) ?? 0;
   const secRel = secPct - niftyPct;
 
-  // Macro Bull vs Bear structural tally
   let macroBullPts = 0;
   let macroBearPts = 0;
   if (s.ltp > ema20) macroBullPts += 14; else macroBearPts += 14;
@@ -812,46 +882,9 @@ function evaluateOscillatorForStock(
   const macroBias: "BULL" | "BEAR" | "NEUTRAL" =
     macroBullPts >= 60 ? "BULL" : macroBearPts >= 60 ? "BEAR" : "NEUTRAL";
 
-  // Trade candidate side follows the primary intraday tape side (matches Smart Money bull/bear split
-  // while scoring strictly via X-TSI + Macro + Headroom)
-  const isBull = s.from_open > 0;
-  const macroScore = isBull ? macroBullPts : macroBearPts;
-  const macroAligned = isBull
-    ? s.ltp > sma50 && (dailyWt1 > dailyWt2 || dailyTsi > dailyTsiSig)
-    : s.ltp < sma50 && (dailyWt1 < dailyWt2 || dailyTsi < dailyTsiSig);
-  const macroWeeklyAligned = isBull ? weeklyWt1 > weeklyWt2 : weeklyWt1 < weeklyWt2;
-  const macroAgainst = isBull
-    ? macroBias === "BEAR" && !macroAligned
-    : macroBias === "BULL" && !macroAligned;
-  const sectorAligned = isBull ? secPct > niftyPct - 0.1 : secPct < niftyPct + 0.1;
-  const sectorConflict = isBull ? secPct < -0.55 : secPct > 0.55;
-
-  // 3. Fair Oscillator Headroom Gate (Mandatory Anti-Chase Filter)
-  const bullHeadroom = OSC_OB_LEVEL2 - Math.max(wt1_5m, htfWt1, htfTsi);
-  const bearHeadroom = Math.min(wt1_5m, htfWt1, htfTsi) - OSC_OS_LEVEL2;
-  const headroomPts = r2(isBull ? bullHeadroom : bearHeadroom);
-
-  // Hard Exhaustion / No-Headroom Rejection Rules (exact prompt thresholds)
-  const noHeadroomHard = isBull
-    ? htfWt1 > 32 || htfTsi > 30 || wt1_5m > 42 || bullHeadroom < 15
-    : htfWt1 < -32 || htfTsi < -30 || wt1_5m < -42 || bearHeadroom < 15;
-
-  // Ideal pullback runway sweet spot: htfWt1 / htfTsi in [-45, +15] (bull) or [-15, +45] (bear)
-  const inSweetSpot = isBull
-    ? htfWt1 >= -45 && htfWt1 <= 15 && htfTsi >= -45 && htfTsi <= 15 && bullHeadroom >= 35
-    : htfWt1 <= 45 && htfWt1 >= -15 && htfTsi <= 45 && htfTsi >= -15 && bearHeadroom >= 35;
-
-  const pulledBackIntoReset = isBull
-    ? minHtfWtRecent <= 8 || minHtfTsiRecent <= 6
-    : maxHtfWtRecent >= -8 || maxHtfTsiRecent >= -6;
-
-  // VWAP Price Headroom Check (from Upstox 5m volume / quote average_price)
+  // 3. Shared Live Internals: VWAP, RVOL, SMC, PDH/PDL Sweep-vs-Trap, Real Futures OI & Basis, EMA Depth, L1 Spread
   const vwapM = computeIntradayVwapMetrics(session5m, s.ltp, atr14, sp?.vwap ?? s.vwap);
-  const vwapChasing = isBull
-    ? vwapM.distAtr > 2.0 || vwapM.distSigma > 1.8
-    : vwapM.distAtr < -2.0 || vwapM.distSigma < -1.8;
 
-  // 4. Upstox Live Internals: RVOL (time-of-day normalized), SMC, OI Buildup, Order Book, Circuit Check
   const avgVol20 =
     priorDaily.length >= 5
       ? priorDaily.slice(-20).reduce((a, c) => a + (c.volume || 0), 0) / Math.min(20, priorDaily.length)
@@ -867,297 +900,469 @@ function evaluateOscillatorForStock(
   const ob = s.read?.ob || null;
   const fvg = s.read?.fvg || null;
   const liq = s.liq || [];
-  const structAligned = Boolean(
-    struct && ((isBull && struct.dir === "bull") || (!isBull && struct.dir === "bear"))
-  );
-  const structConflict = Boolean(
-    struct && ((isBull && struct.dir === "bear") || (!isBull && struct.dir === "bull"))
-  );
-  const isChochAligned = Boolean(structAligned && struct?.type === "CHoCH");
-  const obSupport = Boolean(
-    ob && ((isBull && ob.dir > 0 && ob.dist_pct <= 0.4) || (!isBull && ob.dir < 0 && ob.dist_pct >= -0.4))
-  );
-  const fvgSupport = Boolean(fvg && ((isBull && fvg.dir > 0) || (!isBull && fvg.dir < 0)));
-  const liqSweepAligned = isBull ? liq.includes("PDL") || liq.includes("PDH") : liq.includes("PDH") || liq.includes("PDL");
-  const smcStrong = structAligned || obSupport || fvgSupport || liqSweepAligned;
 
-  // Order book buy/sell depth imbalance from Upstox Full Market Quote v2
-  let depthImbalance: number | null = null;
-  if (sp?.totalBuyQty != null && sp?.totalSellQty != null && sp.totalBuyQty + sp.totalSellQty > 0) {
+  // PDH/PDL Sweep-vs-Trap Distinction:
+  //  - PDH Trap (Bull Trap / Failed Breakout): swept PDH, now trading below PDH with bearish SMC break
+  //  - PDL Reclaim (Bear Trap / Liquidity Sweep): swept PDL, now holding above PDL with bullish SMC break
+  const pdhTrap = Boolean(
+    liq.includes("PDH") && s.pdh != null && s.ltp < s.pdh && struct?.dir === "bear"
+  );
+  const pdlReclaim = Boolean(
+    liq.includes("PDL") && s.pdl != null && s.ltp > s.pdl && struct?.dir === "bull"
+  );
+  const pdhBreakoutHold = Boolean(liq.includes("PDH") && s.pdh != null && s.ltp >= s.pdh);
+  const pdlBreakdownHold = Boolean(liq.includes("PDL") && s.pdl != null && s.ltp <= s.pdl);
+
+  // Prefer EMA-smoothed order-book depth imbalance (prevents single-tick flicker noise)
+  let depthImbalance: number | null = sp?.depthImbalanceEma ?? null;
+  if (depthImbalance == null && sp?.totalBuyQty != null && sp?.totalSellQty != null && sp.totalBuyQty + sp.totalSellQty > 0) {
     depthImbalance = r2(((sp.totalBuyQty - sp.totalSellQty) / (sp.totalBuyQty + sp.totalSellQty)) * 100);
   }
-  const depthAligned =
-    depthImbalance != null && ((isBull && depthImbalance >= 8) || (!isBull && depthImbalance <= -8));
-  const depthConflict =
-    depthImbalance != null && ((isBull && depthImbalance <= -18) || (!isBull && depthImbalance >= 18));
 
-  // Futures OI buildup (when OI present on Upstox quote) or price+volume flow classification
+  // Top-of-book L1 bid-ask spread risk
+  const spreadPct = sp?.spreadPct ?? null;
+  const wideSpreadRisk = spreadPct != null && spreadPct > 0.25;
+
+  // Real Near-Month Futures OI Change % & Basis %
+  const oiChangePct = sp?.oiChangePct ?? null;
+  const futuresBasisPct = sp?.futuresBasisPct ?? null;
+  const hasRealFutOi = oiChangePct != null && Number.isFinite(oiChangePct) && Math.abs(oiChangePct) > 0.05;
+
   let buildup = "Neutral";
-  if (sp?.oi != null && sp?.prevOi != null && sp.prevOi > 0) {
-    const oiUp = sp.oi >= sp.prevOi;
+  if (hasRealFutOi) {
+    const oiUp = oiChangePct! >= 0.35;
+    const oiDn = oiChangePct! <= -0.35;
+    if (s.pct >= 0) {
+      buildup = oiUp ? "Long Buildup" : oiDn ? "Short Covering" : "Long Steady";
+    } else {
+      buildup = oiUp ? "Short Buildup" : oiDn ? "Long Unwinding" : "Short Steady";
+    }
+  } else if (sp?.oi != null && sp?.prevOi != null && sp.prevOi > 0 && sp.oi !== sp.prevOi) {
+    const oiUp = sp.oi > sp.prevOi;
     if (s.pct >= 0) buildup = oiUp ? "Long Buildup" : "Short Covering";
     else buildup = oiUp ? "Short Buildup" : "Long Unwinding";
   } else if (rvol >= 1.25) {
-    buildup = isBull ? "Long Accumulation" : "Short Distribution";
+    buildup = s.from_open >= 0 ? "Long Accumulation" : "Short Distribution";
   } else if (rvol < 0.8) {
-    buildup = isBull ? "Low-Vol Drift" : "Weak Drift";
+    buildup = s.from_open >= 0 ? "Low-Vol Drift" : "Weak Drift";
   }
 
-  // Circuit-limit safety check (avoid setups trapped within 0.8% of UC/LC)
+  // Circuit-limit safety check (within 0.8% of UC/LC)
   const nearUC = Boolean(sp?.upperCircuit && sp.upperCircuit > 0 && (sp.upperCircuit - s.ltp) / s.ltp < 0.008);
   const nearLC = Boolean(sp?.lowerCircuit && sp.lowerCircuit > 0 && (s.ltp - sp.lowerCircuit) / s.ltp < 0.008);
-  const circuitRisk = (isBull && nearUC) || (!isBull && nearLC);
 
-  // 5. X TSI Trigger Alignment + Pullback vs. Reversal Classification
-  const xTsiFresh = isBull
-    ? xTsi.state === "BULL_CROSS" || xTsi.state === "BULL_FRESH"
-    : xTsi.state === "BEAR_CROSS" || xTsi.state === "BEAR_FRESH";
-  const xTsiCont = isBull ? xTsi.state === "BULL_CONT" : xTsi.state === "BEAR_CONT";
-  const xTsiAligned = xTsiFresh || xTsiCont;
-  const xTsiAgainst = isBull
-    ? xTsi.state === "BEAR_CROSS" || xTsi.state === "BEAR_FRESH"
-    : xTsi.state === "BULL_CROSS" || xTsi.state === "BULL_FRESH";
-  const tsi15mAligned = isBull ? tsi15mBull : tsi15mBear;
-  const wt5mAligned = isBull ? wt1_5m >= wt2_5m - 1.5 : wt1_5m <= wt2_5m + 1.5;
+  const bullHeadroom = OSC_OB_LEVEL2 - Math.max(wt1_5m, htfWt1, htfTsi);
+  const bearHeadroom = Math.min(wt1_5m, htfWt1, htfTsi) - OSC_OS_LEVEL2;
 
-  // Strict Counter-Macro Reversal Gate:
-  // If X TSI fires against the 1D trend, require 1D stretched (wt1 <= -35 or >= +35)
-  // AND SMC CHoCH / liquidity sweep / untested OB-FVG AND strong RVOL >= 1.5x.
-  const dailyStretchedForReversal = isBull ? dailyWt1 <= -35 : dailyWt1 >= 35;
-  const reversalStructureOk = isChochAligned || liqSweepAligned || obSupport || fvgSupport;
-  const validMacroReversal =
-    macroAgainst &&
-    xTsiFresh &&
-    dailyStretchedForReversal &&
-    reversalStructureOk &&
-    rvol >= 1.5 &&
-    !noHeadroomHard;
+  // ==================== DUAL-DIRECTION CANDIDATE EVALUATOR (BULL & BEAR) ====================
+  const evaluateSide = (isBull: boolean): OscDecision => {
+    const macroScore = isBull ? macroBullPts : macroBearPts;
+    const macroAligned = isBull
+      ? s.ltp > sma50 && (dailyWt1 > dailyWt2 || dailyTsi > dailyTsiSig)
+      : s.ltp < sma50 && (dailyWt1 < dailyWt2 || dailyTsi < dailyTsiSig);
+    const macroWeeklyAligned = isBull ? weeklyWt1 > weeklyWt2 : weeklyWt1 < weeklyWt2;
+    const macroAgainst = isBull
+      ? macroBias === "BEAR" && !macroAligned
+      : macroBias === "BULL" && !macroAligned;
+    const sectorAligned = isBull ? secPct > niftyPct - 0.1 : secPct < niftyPct + 0.1;
+    const sectorConflict = isBull ? secPct < -0.55 : secPct > 0.55;
 
-  const counterMacroRejected = macroAgainst && !validMacroReversal;
+    const headroomPts = r2(isBull ? bullHeadroom : bearHeadroom);
 
-  // Pullback setup (highest priority)
-  const validMacroPullback =
-    macroAligned &&
-    xTsiAligned &&
-    pulledBackIntoReset &&
-    !noHeadroomHard;
+    // Hard Exhaustion / No-Headroom Rejection Rules (exact mandatory thresholds)
+    const noHeadroomHard = isBull
+      ? htfWt1 > 32 || htfTsi > 30 || wt1_5m > 42 || bullHeadroom < 15
+      : htfWt1 < -32 || htfTsi < -30 || wt1_5m < -42 || bearHeadroom < 15;
 
-  // 5 Independent Evidence Pillars
-  const pMacro = macroAligned || validMacroReversal;
-  const pXTsi = xTsiFresh || (xTsiCont && tsi15mAligned);
-  const pHeadroom = !noHeadroomHard && !vwapChasing && headroomPts >= 22;
-  const pVolBook = rvol >= 1.2 || depthAligned;
-  const pSmc = smcStrong && !structConflict;
-  const pillarsAligned =
-    (pMacro ? 1 : 0) +
-    (pXTsi ? 1 : 0) +
-    (pHeadroom ? 1 : 0) +
-    (pVolBook ? 1 : 0) +
-    (pSmc ? 1 : 0);
+    const inSweetSpot = isBull
+      ? htfWt1 >= -45 && htfWt1 <= 15 && htfTsi >= -45 && htfTsi <= 15 && bullHeadroom >= 35
+      : htfWt1 <= 45 && htfWt1 >= -15 && htfTsi <= 45 && htfTsi >= -15 && bearHeadroom >= 35;
 
-  // 6. Regime Softmax + Calibrated Follow-Through & Trap Risk
-  const regimeLogits: Record<OscRegime, number> = {
-    "Macro Pullback":
+    const pulledBackIntoReset = isBull
+      ? minHtfWtRecent <= 8 || minHtfTsiRecent <= 6
+      : maxHtfWtRecent >= -8 || maxHtfTsiRecent >= -6;
+
+    // Intraday VWAP Alignment & Anti-Chase Check:
+    //  - LONG: holding above/reclaiming VWAP (-0.25 <= distAtr <= +1.8)
+    //  - SHORT: holding below/rejecting VWAP (-1.8 <= distAtr <= +0.25)
+    const vwapAligned = isBull
+      ? vwapM.distAtr >= -0.25 && vwapM.distAtr <= 1.8
+      : vwapM.distAtr <= 0.25 && vwapM.distAtr >= -1.8;
+    const wrongVwapSide = isBull ? vwapM.distAtr < -0.25 : vwapM.distAtr > 0.25;
+    const vwapChasing = isBull
+      ? vwapM.distAtr > 2.0 || vwapM.distSigma > 1.8
+      : vwapM.distAtr < -2.0 || vwapM.distSigma < -1.8;
+
+    // 1H X-TSI Trigger Alignment
+    const xTsiFresh = isBull
+      ? xTsi.state === "BULL_CROSS" || xTsi.state === "BULL_FRESH"
+      : xTsi.state === "BEAR_CROSS" || xTsi.state === "BEAR_FRESH";
+    const xTsiCont = isBull ? xTsi.state === "BULL_CONT" : xTsi.state === "BEAR_CONT";
+    const xTsiAligned = xTsiFresh || xTsiCont;
+    const xTsiAgainst = isBull
+      ? xTsi.state === "BEAR_CROSS" || xTsi.state === "BEAR_FRESH" || xTsi.state === "BEAR_CONT"
+      : xTsi.state === "BULL_CROSS" || xTsi.state === "BULL_FRESH" || xTsi.state === "BULL_CONT";
+
+    // 15m X-TSI Intraday Precision Trigger + Slope Acceleration
+    const xTsi15Fresh = isBull
+      ? xTsi15m.state === "BULL_CROSS" || xTsi15m.state === "BULL_FRESH"
+      : xTsi15m.state === "BEAR_CROSS" || xTsi15m.state === "BEAR_FRESH";
+    const xTsi15Cont = isBull ? xTsi15m.state === "BULL_CONT" : xTsi15m.state === "BEAR_CONT";
+    const xTsi15AgainstFresh = isBull
+      ? xTsi15m.state === "BEAR_CROSS" || xTsi15m.state === "BEAR_FRESH"
+      : xTsi15m.state === "BULL_CROSS" || xTsi15m.state === "BULL_FRESH";
+    const xTsi15mAccel = isBull ? tsi15mBullAccel : tsi15mBearAccel;
+    const tsi15mAligned = xTsi15Fresh || xTsi15Cont || xTsi15mAccel;
+
+    // Critical 15m Guard: if 1H crossed yesterday (stale Cont) while 15m X-TSI freshly crossed AGAINST the trade -> abstain!
+    const stale1hOpposedBy15m = hasReal15m && xTsiCont && !xTsiFresh && xTsi15AgainstFresh;
+
+    const wt5mAligned = isBull ? wt1_5m >= wt2_5m - 1.5 : wt1_5m <= wt2_5m + 1.5;
+
+    // SMC & PDH/PDL Sweep-vs-Trap Logic
+    const structAligned = Boolean(
+      struct && ((isBull && struct.dir === "bull") || (!isBull && struct.dir === "bear"))
+    );
+    const structConflict = Boolean(
+      struct && ((isBull && struct.dir === "bear") || (!isBull && struct.dir === "bull"))
+    );
+    const isChochAligned = Boolean(structAligned && struct?.type === "CHoCH");
+    const obSupport = Boolean(
+      ob && ((isBull && ob.dir > 0 && ob.dist_pct <= 0.45) || (!isBull && ob.dir < 0 && ob.dist_pct >= -0.45))
+    );
+    const fvgSupport = Boolean(fvg && ((isBull && fvg.dir > 0) || (!isBull && fvg.dir < 0)));
+
+    // Direction-aware liquidity: PDH trap hurts LONG / helps BEAR reversal; PDL reclaim helps BULL / hurts SHORT
+    const liqSweepAligned = isBull
+      ? pdlReclaim || (pdhBreakoutHold && !pdhTrap)
+      : pdhTrap || (pdlBreakdownHold && !pdlReclaim);
+    const liqTrapAgainst = isBull ? pdhTrap : pdlReclaim;
+    const smcStrong = (structAligned || obSupport || fvgSupport || liqSweepAligned) && !liqTrapAgainst;
+
+    // Real Futures OI Buildup & Basis Confirmation
+    const oiBoost = isBull
+      ? buildup === "Long Buildup"
+      : buildup === "Short Buildup";
+    const oiTrapPenalty = isBull
+      ? (buildup === "Short Covering" && (htfWt1 > 15 || s.from_open > 1.8)) || buildup === "Long Unwinding"
+      : (buildup === "Long Unwinding" && (htfWt1 < -15 || s.from_open < -1.8)) || buildup === "Short Covering";
+    const basisAligned =
+      futuresBasisPct != null && ((isBull && futuresBasisPct > 0.05) || (!isBull && futuresBasisPct < -0.05));
+
+    const depthAligned =
+      depthImbalance != null && ((isBull && depthImbalance >= 8) || (!isBull && depthImbalance <= -8));
+    const depthConflict =
+      depthImbalance != null && ((isBull && depthImbalance <= -18) || (!isBull && depthImbalance >= 18));
+
+    const circuitRisk = (isBull && nearUC) || (!isBull && nearLC);
+
+    // Intraday Tape Compatibility (Unblocks True Bullish/Bearish Pullbacks & Reversals):
+    //  - Bullish pullback allowed when from_open is in [-1.8%, +0.5%] if 1D/1W macro is BULL and 1H/15m X-TSI ↑ fires
+    //  - Bearish pullback allowed when from_open is in [-0.5%, +1.8%] if 1D/1W macro is BEAR and 1H/15m X-TSI ↓ fires
+    //  - Heavy counter-tape conflict without valid reversal confirmation -> abstain (never flip against X-TSI!)
+    const isPullbackZone = isBull
+      ? s.from_open >= -1.8 && s.from_open <= 0.5 && macroAligned && (xTsiFresh || xTsi15Fresh || (xTsiCont && xTsi15mAccel))
+      : s.from_open <= 1.8 && s.from_open >= -0.5 && macroAligned && (xTsiFresh || xTsi15Fresh || (xTsiCont && xTsi15mAccel));
+    const tapeAligned = isBull ? s.from_open > 0 : s.from_open <= 0;
+    const tapeHeavyConflict = isBull ? s.from_open < -1.8 : s.from_open > 1.8;
+
+    // Strict Counter-Macro Reversal Gate
+    const dailyStretchedForReversal = isBull ? dailyWt1 <= -35 : dailyWt1 >= 35;
+    const reversalStructureOk = isChochAligned || liqSweepAligned || obSupport || fvgSupport;
+    const validMacroReversal =
+      macroAgainst &&
+      (xTsiFresh || (xTsiAligned && xTsi15Fresh)) &&
+      dailyStretchedForReversal &&
+      reversalStructureOk &&
+      rvol >= 1.5 &&
+      !noHeadroomHard;
+
+    const counterMacroRejected = macroAgainst && !validMacroReversal;
+    const tapeConflictRejected = !tapeAligned && !isPullbackZone && !validMacroReversal;
+
+    // Pullback setup (highest priority)
+    const validMacroPullback =
+      macroAligned &&
+      (xTsiFresh || (xTsiCont && (xTsi15Fresh || xTsi15mAccel))) &&
+      (pulledBackIntoReset || isPullbackZone) &&
+      !noHeadroomHard &&
+      !stale1hOpposedBy15m;
+
+    // 5 Independent Evidence Pillars
+    const pMacro = macroAligned || validMacroReversal;
+    const pXTsi = xTsiFresh || (xTsiCont && tsi15mAligned && !stale1hOpposedBy15m);
+    const pHeadroom = !noHeadroomHard && !vwapChasing && vwapAligned && headroomPts >= 22;
+    const pVolBook = rvol >= 1.2 || depthAligned || oiBoost;
+    const pSmc = smcStrong && !structConflict;
+    const pillarsAligned =
+      (pMacro ? 1 : 0) +
+      (pXTsi ? 1 : 0) +
+      (pHeadroom ? 1 : 0) +
+      (pVolBook ? 1 : 0) +
+      (pSmc ? 1 : 0);
+
+    // Regime Softmax
+    const regimeLogits: Record<OscRegime, number> = {
+      "Macro Pullback":
+        -0.35 +
+        (validMacroPullback ? 1.85 : macroAligned ? 0.65 : -1.1) +
+        (isPullbackZone ? 0.55 : 0) +
+        (xTsiFresh ? 1.05 : xTsiCont ? 0.3 : -0.8) +
+        (xTsi15Fresh ? 0.55 : xTsi15mAccel ? 0.3 : 0) +
+        (inSweetSpot ? 0.75 : headroomPts >= 25 ? 0.3 : -0.9) +
+        (macroWeeklyAligned ? 0.4 : -0.2) +
+        (sectorAligned ? 0.3 : -0.25) -
+        (noHeadroomHard ? 2.6 : 0) -
+        (vwapChasing ? 0.9 : 0) -
+        (stale1hOpposedBy15m ? 1.8 : 0),
+      "Macro Reversal":
+        -0.85 +
+        (validMacroReversal ? 2.35 : -1.4) +
+        (isChochAligned ? 0.75 : 0) +
+        (liqSweepAligned ? 0.65 : 0) +
+        (rvol >= 1.5 ? 0.55 : -0.4) -
+        (noHeadroomHard ? 2.4 : 0),
+      "X-TSI Continuation":
+        -0.45 +
+        (macroAligned ? 0.75 : -0.7) +
+        (xTsiAligned ? 0.85 : -0.9) +
+        (tsi15mAligned && wt5mAligned ? 0.5 : -0.25) +
+        (rvol >= 1.3 ? 0.4 : -0.15) -
+        (noHeadroomHard ? 2.5 : 0) -
+        (vwapChasing ? 0.85 : 0) -
+        (stale1hOpposedBy15m ? 1.9 : 0),
+      "No Headroom / Abstain":
+        -0.25 +
+        (noHeadroomHard ? 2.9 : -0.4) +
+        (counterMacroRejected ? 2.1 : -0.25) +
+        (tapeConflictRejected || tapeHeavyConflict ? 1.9 : 0) +
+        (xTsiAgainst ? 1.75 : 0) +
+        (stale1hOpposedBy15m ? 1.85 : 0) +
+        (vwapChasing ? 1.05 : -0.2) +
+        (liqTrapAgainst ? 1.25 : 0) +
+        (circuitRisk ? 1.8 : 0) +
+        (wideSpreadRisk ? 0.85 : 0) +
+        (structConflict ? 0.85 : -0.25) +
+        (pillarsAligned <= 1 ? 1.35 : pillarsAligned === 2 ? 0.35 : -0.65),
+    };
+
+    const probs = softmaxWithTemp(regimeLogits, TEMP_CHOICE);
+    let regime: OscRegime = "No Headroom / Abstain";
+    let bestProb = -1;
+    for (const k of Object.keys(probs) as OscRegime[]) {
+      if (probs[k] > bestProb) {
+        bestProb = probs[k];
+        regime = k;
+      }
+    }
+
+    // Recalibrated normalized FT & Trap logits (with TEMP_NOUL = 1.45 -> realistic 55%–88% spread, zero 99% saturation)
+    const ftLogit =
       -0.35 +
-      (validMacroPullback ? 1.85 : macroAligned ? 0.65 : -1.1) +
-      (xTsiFresh ? 1.15 : xTsiCont ? 0.35 : -0.8) +
-      (inSweetSpot ? 0.85 : headroomPts >= 25 ? 0.35 : -0.9) +
-      (macroWeeklyAligned ? 0.45 : -0.2) +
-      (sectorAligned ? 0.35 : -0.25) -
-      (noHeadroomHard ? 2.6 : 0) -
-      (vwapChasing ? 0.9 : 0),
-    "Macro Reversal":
-      -0.85 +
-      (validMacroReversal ? 2.35 : -1.4) +
-      (isChochAligned ? 0.85 : 0) +
-      (rvol >= 1.5 ? 0.65 : -0.4) -
-      (noHeadroomHard ? 2.4 : 0),
-    "X-TSI Continuation":
-      -0.45 +
-      (macroAligned ? 0.8 : -0.7) +
-      (xTsiAligned ? 0.9 : -0.9) +
-      (tsi15mAligned && wt5mAligned ? 0.5 : -0.25) +
-      (rvol >= 1.3 ? 0.45 : -0.15) -
-      (noHeadroomHard ? 2.5 : 0) -
-      (vwapChasing ? 0.85 : 0),
-    "No Headroom / Abstain":
-      -0.25 +
-      (noHeadroomHard ? 2.9 : -0.4) +
-      (counterMacroRejected ? 2.1 : -0.25) +
-      (xTsiAgainst ? 1.35 : 0) +
-      (vwapChasing ? 1.1 : -0.2) +
-      (circuitRisk ? 1.8 : 0) +
-      (structConflict ? 0.85 : -0.25) +
-      (pillarsAligned <= 1 ? 1.35 : pillarsAligned === 2 ? 0.35 : -0.65),
-  };
+      ((macroScore - 50) / 50) * 0.82 +
+      (xTsiFresh ? 0.65 : xTsiCont ? 0.25 : xTsiAgainst ? -0.95 : -0.25) +
+      (xTsi15Fresh ? 0.42 : xTsi15mAccel ? 0.24 : xTsi15AgainstFresh ? -0.65 : 0) +
+      (inSweetSpot ? 0.45 : headroomPts >= 25 ? 0.2 : headroomPts < 15 ? -1.1 : -0.25) +
+      (validMacroPullback ? 0.38 : validMacroReversal ? 0.32 : 0) +
+      (vwapAligned ? 0.22 : wrongVwapSide ? -0.45 : 0) +
+      (oiBoost ? 0.32 + (basisAligned ? 0.12 : 0) : oiTrapPenalty ? -0.42 : 0) +
+      (rvol >= 1.5 ? 0.32 : rvol >= 1.25 ? 0.18 : rvol < 0.75 ? -0.28 : 0) +
+      (smcStrong ? 0.25 : structConflict ? -0.55 : 0) +
+      (liqSweepAligned ? 0.22 : liqTrapAgainst ? -0.55 : 0) +
+      (sectorAligned ? 0.22 : sectorConflict ? -0.35 : 0) +
+      (depthAligned ? 0.16 : depthConflict ? -0.25 : 0) -
+      (noHeadroomHard ? 1.35 : 0) -
+      (vwapChasing ? 0.72 : 0) -
+      (wideSpreadRisk ? 0.35 : 0) -
+      (counterMacroRejected ? 1.05 : 0);
 
-  const probs = softmaxWithTemp(regimeLogits, TEMP_CHOICE);
-  let regime: OscRegime = "No Headroom / Abstain";
-  let bestProb = -1;
-  for (const k of Object.keys(probs) as OscRegime[]) {
-    if (probs[k] > bestProb) {
-      bestProb = probs[k];
-      regime = k;
-    }
-  }
+    const trapLogit =
+      -0.55 +
+      (noHeadroomHard ? 1.95 : headroomPts < 22 ? 0.55 : -0.38) +
+      (vwapChasing ? 0.95 : wrongVwapSide ? 0.45 : -0.18) +
+      (counterMacroRejected ? 1.35 : -0.25) +
+      (xTsiAgainst ? 1.25 : xTsiFresh ? -0.42 : 0) +
+      (stale1hOpposedBy15m ? 1.15 : xTsi15Fresh ? -0.25 : 0) +
+      (liqTrapAgainst ? 0.95 : liqSweepAligned ? -0.22 : 0) +
+      (oiTrapPenalty ? 0.65 : oiBoost ? -0.28 : 0) +
+      (structConflict ? 0.78 : -0.2) +
+      (sectorConflict ? 0.52 : -0.15) +
+      (depthConflict ? 0.38 : 0) +
+      (wideSpreadRisk ? 0.55 : 0) +
+      (circuitRisk ? 1.5 : 0);
 
-  const ftLogit =
-    -0.45 +
-    ((macroScore - 50) / 50) * 1.15 + // Heavy macro weight
-    (xTsiFresh ? 1.05 : xTsiCont ? 0.45 : xTsiAgainst ? -1.1 : -0.35) +
-    (inSweetSpot ? 0.75 : headroomPts >= 25 ? 0.35 : headroomPts < 15 ? -1.3 : -0.35) +
-    (validMacroPullback ? 0.65 : validMacroReversal ? 0.55 : 0) +
-    (rvol >= 1.5 ? 0.55 : rvol >= 1.3 ? 0.35 : rvol < 0.75 ? -0.35 : 0) +
-    (smcStrong ? 0.4 : structConflict ? -0.75 : 0) +
-    (sectorAligned ? 0.35 : sectorConflict ? -0.5 : 0) +
-    (depthAligned ? 0.25 : depthConflict ? -0.35 : 0) -
-    (noHeadroomHard ? 1.45 : 0) -
-    (vwapChasing ? 0.8 : 0) -
-    (counterMacroRejected ? 1.15 : 0);
+    const followThroughProb = Math.round(clamp(sigmoidWithTemp(ftLogit, TEMP_NOUL) * 100, 12, 91));
+    const rawTrap = Math.round(clamp(sigmoidWithTemp(trapLogit, 1.25) * 100, 8, 94));
+    // Hard exhaustion spike: guarantee trapRisk >= 62% when noHeadroomHard triggers
+    const trapRisk = noHeadroomHard ? Math.max(62, rawTrap) : rawTrap;
+    const choiceConfidence = Math.round(bestProb * 100);
 
-  const trapLogit =
-    -0.6 +
-    (noHeadroomHard ? 1.85 : headroomPts < 22 ? 0.65 : -0.45) +
-    (vwapChasing ? 1.05 : -0.2) +
-    (counterMacroRejected ? 1.45 : -0.3) +
-    (xTsiAgainst ? 1.05 : xTsiFresh ? -0.55 : 0) +
-    (structConflict ? 0.9 : -0.25) +
-    (sectorConflict ? 0.65 : -0.2) +
-    (depthConflict ? 0.45 : 0) +
-    (circuitRisk ? 1.5 : 0);
+    // Mandatory Honest Abstain Gate
+    const shouldAbstain =
+      noHeadroomHard ||
+      counterMacroRejected ||
+      tapeConflictRejected ||
+      circuitRisk ||
+      xTsiAgainst ||
+      stale1hOpposedBy15m ||
+      regime === "No Headroom / Abstain" ||
+      trapRisk >= 58 ||
+      followThroughProb < 52 ||
+      pillarsAligned <= 1;
 
-  const followThroughProb = Math.round(sigmoidWithTemp(ftLogit, TEMP_NOUL) * 100);
-  // Hard exhaustion spike: guarantee trapRisk >= 60% when noHeadroomHard triggers
-  const rawTrap = Math.round(sigmoidWithTemp(trapLogit, TEMP_NOUL) * 100);
-  const trapRisk = noHeadroomHard ? Math.max(62, rawTrap) : rawTrap;
-  const choiceConfidence = Math.round(bestProb * 100);
-
-  // Mandatory Honest Abstain Gate
-  const shouldAbstain =
-    noHeadroomHard ||
-    counterMacroRejected ||
-    circuitRisk ||
-    xTsiAgainst ||
-    regime === "No Headroom / Abstain" ||
-    trapRisk >= 58 ||
-    followThroughProb < 50 ||
-    pillarsAligned <= 1;
-
-  let action: OscAction = "ABSTAIN";
-  let conviction: OscConviction = "Low";
-  if (!shouldAbstain) {
-    if (isBull) {
-      action = followThroughProb >= 72 && trapRisk <= 34 ? "STRONG LONG" : "LONG";
+    let action: OscAction = "ABSTAIN";
+    let conviction: OscConviction = "Low";
+    if (!shouldAbstain) {
+      if (isBull) {
+        action = followThroughProb >= 72 && trapRisk <= 36 ? "STRONG LONG" : "LONG";
+      } else {
+        action = followThroughProb >= 72 && trapRisk <= 36 ? "STRONG SHORT" : "SHORT";
+      }
+      if (followThroughProb >= 76 && trapRisk <= 30 && pillarsAligned >= 4) {
+        conviction = "Institutional";
+      } else if (followThroughProb >= 66 && trapRisk <= 40) {
+        conviction = "High";
+      } else if (followThroughProb >= 56) {
+        conviction = "Moderate";
+      }
     } else {
-      action = followThroughProb >= 72 && trapRisk <= 34 ? "STRONG SHORT" : "SHORT";
+      regime = "No Headroom / Abstain";
     }
-    if (followThroughProb >= 76 && trapRisk <= 28 && pillarsAligned >= 4) {
-      conviction = "Institutional";
-    } else if (followThroughProb >= 66 && trapRisk <= 38) {
-      conviction = "High";
-    } else if (followThroughProb >= 56) {
-      conviction = "Moderate";
+
+    // Composite Macro-Weighted Oscillator Score (0..100):
+    //  - 36% Macro Trend Anchor (1D + 1W WT + 1D TSI + 20/50/200 MA + Sector Tailwind)
+    //  - 25% X-TSI Trigger Quality (1H X-TSI + 15m X-TSI precision trigger & slope acceleration)
+    //  - 18% Oscillator & VWAP Headroom Runway
+    //  - 21% Upstox Futures OI / Basis / RVOL / OrderBook / SMC + Calibrated FT
+    const x1hSc = xTsiFresh ? (xTsi.barsAgo === 0 ? 96 : 88) : xTsiCont ? 62 : xTsiAgainst ? 12 : 34;
+    const x15Sc = xTsi15Fresh ? 95 : xTsi15mAccel ? 82 : xTsi15Cont ? 65 : xTsi15AgainstFresh ? 15 : 48;
+    const xTsiScore = hasReal15m ? x1hSc * 0.65 + x15Sc * 0.35 : x1hSc;
+    const headroomScore =
+      clamp((headroomPts / 55) * 100, 0, 100) - (vwapChasing ? 24 : wrongVwapSide ? 14 : 0);
+    const internalsScore = clamp(
+      48 +
+        (rvol >= 1.5 ? 20 : rvol >= 1.25 ? 12 : rvol < 0.8 ? -10 : 3) +
+        (oiBoost ? 16 + (basisAligned ? 6 : 0) : oiTrapPenalty ? -16 : 0) +
+        (smcStrong ? 14 : structConflict ? -16 : 0) +
+        (liqSweepAligned ? 8 : liqTrapAgainst ? -18 : 0) +
+        (depthAligned ? 8 : depthConflict ? -8 : 0) -
+        (wideSpreadRisk ? 14 : 0),
+      5,
+      100
+    );
+
+    const oscScore = shouldAbstain
+      ? r2(followThroughProb * 0.22)
+      : r2(
+          clamp(
+            macroScore * 0.36 +
+              xTsiScore * 0.25 +
+              clamp(headroomScore, 0, 100) * 0.18 +
+              (internalsScore * 0.52 + followThroughProb * 0.48) * 0.21 +
+              (validMacroPullback ? 4.0 : validMacroReversal ? 2.5 : 0) +
+              (isPullbackZone ? 1.5 : 0) -
+              (vwapChasing ? 6 : wrongVwapSide ? 4 : 0) -
+              (wideSpreadRisk ? 8 : 0),
+            5,
+            96.5
+          )
+        );
+
+    const reasons: string[] = [];
+    if (shouldAbstain) {
+      if (noHeadroomHard) {
+        reasons.push(`no headroom (1H WT ${r2(htfWt1)} · 1H TSI ${r2(htfTsi)} · ${headroomPts}pts left)`);
+      }
+      if (stale1hOpposedBy15m) {
+        reasons.push(`15m X-TSI crossed against stale 1H`);
+      }
+      if (counterMacroRejected) {
+        reasons.push(`counter-macro (${macroBias} 1D trend, daily WT ${r2(dailyWt1)})`);
+      }
+      if (xTsiAgainst) reasons.push(`1H X-TSI opposes ${isBull ? "long" : "short"}`);
+      if (tapeConflictRejected) reasons.push(`tape conflicts (${s.from_open > 0 ? "+" : ""}${s.from_open}% open)`);
+      if (liqTrapAgainst) reasons.push(isBull ? `PDH bull-trap rejection` : `PDL reclaim against short`);
+      if (vwapChasing) reasons.push(`chasing VWAP (${vwapM.distAtr > 0 ? "+" : ""}${vwapM.distAtr} ATR)`);
+      if (wideSpreadRisk) reasons.push(`wide spread (${spreadPct}%)`);
+      if (circuitRisk) reasons.push("near circuit limit");
+      if (structConflict) reasons.push(`SMC conflict (${struct?.type} ${struct?.dir})`);
+      if (!reasons.length) reasons.push("insufficient macro + X-TSI confluence");
+    } else {
+      const xLbl = xTsiFresh
+        ? `1H X-TSI ${isBull ? "↑" : "↓"} (${xTsi.barsAgo === 0 ? "fresh" : `${xTsi.barsAgo}b`})`
+        : `1H TSI ${isBull ? "↑" : "↓"}`;
+      reasons.push(xLbl);
+      if (xTsi15Fresh) reasons.push(`15m X-TSI ${isBull ? "↑" : "↓"}`);
+      else if (xTsi15mAccel) reasons.push(`15m accel`);
+      reasons.push(`Macro ${macroBias} (${macroScore}%)`);
+      reasons.push(`${headroomPts}pts runway`);
+      if (oiBoost) reasons.push(`${buildup}${oiChangePct != null ? ` (${oiChangePct > 0 ? "+" : ""}${oiChangePct}%)` : ""}`);
+      if (liqSweepAligned) reasons.push(isBull && pdlReclaim ? "PDL reclaim" : !isBull && pdhTrap ? "PDH trap" : "LIQ aligned");
+      if (rvol >= 1.3) reasons.push(`RVOL ${rvol}×`);
     }
-  } else {
-    regime = "No Headroom / Abstain";
-  }
 
-  // Composite Macro-Weighted Oscillator Score (0..100):
-  //  - 38% Macro Trend Anchor (1D + 1W WT + 1D TSI + 20/50/200 MA + Sector Tailwind)
-  //  - 24% X-TSI Trigger Quality (Fresh HTF1 cross + 15m/5m confirmation)
-  //  - 18% Oscillator & VWAP Headroom Runway
-  //  - 20% Upstox RVOL / OrderBook / SMC Confirmation + Calibrated FT
-  const xTsiScore = xTsiFresh ? (xTsi.barsAgo === 0 ? 96 : 88) : xTsiCont ? 64 : xTsiAgainst ? 15 : 35;
-  const headroomScore = clamp((headroomPts / 55) * 100, 0, 100) - (vwapChasing ? 25 : 0);
-  const internalsScore = clamp(
-    50 +
-      (rvol >= 1.5 ? 24 : rvol >= 1.3 ? 16 : rvol < 0.8 ? -12 : 4) +
-      (smcStrong ? 16 : structConflict ? -18 : 0) +
-      (depthAligned ? 10 : depthConflict ? -10 : 0),
-    5,
-    100
-  );
-
-  const oscScore = shouldAbstain
-    ? r2(followThroughProb * 0.22)
-    : r2(
-        clamp(
-          macroScore * 0.38 +
-            xTsiScore * 0.24 +
-            clamp(headroomScore, 0, 100) * 0.18 +
-            (internalsScore * 0.5 + followThroughProb * 0.5) * 0.2 +
-            (validMacroPullback ? 4.5 : validMacroReversal ? 2.5 : 0) -
-            (vwapChasing ? 6 : 0),
-          5,
-          99.5
-        )
-      );
-
-  // Concise human-readable reason string
-  const reasons: string[] = [];
-  if (shouldAbstain) {
-    if (noHeadroomHard) {
-      reasons.push(`no headroom (1H WT ${r2(htfWt1)} · 1H TSI ${r2(htfTsi)} · ${headroomPts}pts left)`);
-    }
-    if (counterMacroRejected) {
-      reasons.push(`counter-macro (${macroBias} 1D trend, daily WT ${r2(dailyWt1)})`);
-    }
-    if (vwapChasing) reasons.push(`chasing VWAP (${vwapM.distAtr > 0 ? "+" : ""}${vwapM.distAtr} ATR)`);
-    if (xTsiAgainst) reasons.push(`HTF1 X-TSI opposes move`);
-    if (circuitRisk) reasons.push("near circuit limit");
-    if (structConflict) reasons.push(`SMC conflict (${struct?.type} ${struct?.dir})`);
-    if (!reasons.length) reasons.push("insufficient macro + X-TSI confluence");
-  } else {
-    const xLbl = xTsiFresh
-      ? `1H X-TSI ${isBull ? "↑" : "↓"} (${xTsi.barsAgo === 0 ? "fresh" : `${xTsi.barsAgo}b`})`
-      : `1H TSI ${isBull ? "↑" : "↓"}`;
-    reasons.push(xLbl);
-    reasons.push(`Macro ${macroBias} (${macroScore}%)`);
-    reasons.push(`${headroomPts}pts runway`);
-    if (rvol >= 1.3) reasons.push(`RVOL ${rvol}×`);
-    if (structAligned) reasons.push(`${struct?.type} ${struct?.dir === "bull" ? "↑" : "↓"}`);
-  }
-
-  return {
-    action,
-    direction: shouldAbstain ? "NEUTRAL" : isBull ? "BULL" : "BEAR",
-    regime,
-    conviction,
-    followThroughProb,
-    trapRisk,
-    choiceConfidence,
-    abstained: shouldAbstain,
-    oscScore,
-    pillarsAligned,
-    reason: shouldAbstain
-      ? `Abstain: ${reasons.join(" · ")}`
-      : `${regime}: ${reasons.join(" · ")}`,
-    primaryRank: s.rank,
-    primarySide: s.side,
-    oscRank: null,
-    rankDelta: null,
-    variation: shouldAbstain ? "ABSTAINED" : "HELD",
-    xTsiState: xTsi.state,
-    xTsiBarsAgo: xTsi.barsAgo,
-    headroomPts,
-    macroBias,
-    macroScore,
-    htfWt1: r2(htfWt1),
-    htfWt2: r2(htfWt2),
-    htfTsi: r2(htfTsi),
-    htfTsiSig: r2(htfTsiSig),
-    wt1_5m: r2(wt1_5m),
-    wt2_5m: r2(wt2_5m),
-    dailyWt1: r2(dailyWt1),
-    weeklyWt1: r2(weeklyWt1),
-    tsi15mAligned,
-    rvol,
-    vwapDistAtr: vwapM.distAtr,
-    vwapDistSigma: vwapM.distSigma,
-    buildup,
-    depthImbalance,
-    circuitRisk,
+    return {
+      action,
+      direction: shouldAbstain ? "NEUTRAL" : isBull ? "BULL" : "BEAR",
+      regime,
+      conviction,
+      followThroughProb,
+      trapRisk,
+      choiceConfidence,
+      abstained: shouldAbstain,
+      oscScore,
+      pillarsAligned,
+      reason: shouldAbstain
+        ? `Abstain: ${reasons.join(" · ")}`
+        : `${regime}: ${reasons.join(" · ")}`,
+      primaryRank: s.rank,
+      primarySide: s.side,
+      oscRank: null,
+      rankDelta: null,
+      variation: shouldAbstain ? "ABSTAINED" : "HELD",
+      xTsiState: xTsi.state,
+      xTsiBarsAgo: xTsi.barsAgo,
+      xTsi15mState: xTsi15m.state,
+      xTsi15mAccelerating: xTsi15mAccel,
+      headroomPts,
+      macroBias,
+      macroScore,
+      htfWt1: r2(htfWt1),
+      htfWt2: r2(htfWt2),
+      htfTsi: r2(htfTsi),
+      htfTsiSig: r2(htfTsiSig),
+      wt1_5m: r2(wt1_5m),
+      wt2_5m: r2(wt2_5m),
+      dailyWt1: r2(dailyWt1),
+      weeklyWt1: r2(weeklyWt1),
+      tsi15mAligned,
+      rvol,
+      vwapDistAtr: vwapM.distAtr,
+      vwapDistSigma: vwapM.distSigma,
+      vwapAligned,
+      buildup,
+      oiChangePct,
+      futuresBasisPct,
+      depthImbalance,
+      spreadPct,
+      wideSpreadRisk,
+      pdhTrap,
+      pdlReclaim,
+      circuitRisk,
+    };
   };
+
+  // Evaluate BOTH BULL and BEAR candidates so genuine pullbacks/reversals aren't blocked by from_open
+  const bullEval = evaluateSide(true);
+  const bearEval = evaluateSide(false);
+
+  if (!bullEval.abstained && bearEval.abstained) return bullEval;
+  if (!bearEval.abstained && bullEval.abstained) return bearEval;
+  if (!bullEval.abstained && !bearEval.abstained) {
+    return bullEval.oscScore >= bearEval.oscScore ? bullEval : bearEval;
+  }
+  // Both abstained -> keep tape's natural side explanation (never flip an abstained stock arbitrarily)
+  return s.from_open > 0 ? bullEval : bearEval;
 }
 
 // ==================== 2-ROUND TOURNAMENT SNAPSHOT WRAPPER (1:1 WITH LAYA) ====================
@@ -1179,10 +1384,10 @@ export function applyOscillatorToSnapshot(base: any, includePaths = true, asOfDa
   const primaryBullTop20 = new Set<string>((base.bull || []).slice(0, 20));
   const primaryBearTop20 = new Set<string>((base.bear || []).slice(0, 20));
 
-  // Kick off budget-safe background 60m hydration for top movers on live snapshots
+  // Kick off budget-safe background 15m hydration for the full universe (top 40 prioritized first)
   if (!asOfDate) {
     const top40 = [...(base.bull || []).slice(0, 20), ...(base.bear || []).slice(0, 20)];
-    hydrateTopMovers60mInBackground(top40);
+    hydrateUniverse15mInBackground(top40);
   }
 
   const evaluated: OscStockRow[] = (base.stocks as LiveStockRow[]).map((s) => {
@@ -1193,21 +1398,21 @@ export function applyOscillatorToSnapshot(base: any, includePaths = true, asOfDa
     };
   });
 
-  // 2-Round Tournament (identical to Laya Intel):
-  // Round 1: Qualified non-abstained stocks ordered by Macro-Weighted X-TSI oscScore
-  // Round 2: Abstained stocks placed after finalists so waterfall preserves full market breadth
+  // 2-Round Tournament (identical to Laya Intel, with true pullback/reversal routing):
+  // Round 1: Qualified non-abstained stocks routed by their winning oscillator direction (BULL vs BEAR)
+  // Round 2: Abstained stocks placed after finalists on their natural tape side so waterfall preserves full breadth
   const bullQualified = evaluated
-    .filter((s) => s.from_open > 0 && !s.osc.abstained)
+    .filter((s) => !s.osc.abstained && s.osc.direction === "BULL")
     .sort((a, b) => b.osc.oscScore - a.osc.oscScore);
   const bullAbstained = evaluated
-    .filter((s) => s.from_open > 0 && s.osc.abstained)
+    .filter((s) => s.osc.abstained && s.from_open > 0)
     .sort((a, b) => b.osc.followThroughProb - a.osc.followThroughProb);
 
   const bearQualified = evaluated
-    .filter((s) => s.from_open <= 0 && !s.osc.abstained)
+    .filter((s) => !s.osc.abstained && s.osc.direction === "BEAR")
     .sort((a, b) => b.osc.oscScore - a.osc.oscScore);
   const bearAbstained = evaluated
-    .filter((s) => s.from_open <= 0 && s.osc.abstained)
+    .filter((s) => s.osc.abstained && s.from_open <= 0)
     .sort((a, b) => b.osc.followThroughProb - a.osc.followThroughProb);
 
   const bullOrdered = [...bullQualified, ...bullAbstained];
@@ -1342,24 +1547,34 @@ export async function buildChartOscillatorSeries(
   if (ctf === "1m") {
     htfCandles = resampleIntradayCandles(ctfCandles, 15);
   } else if (ctf === "5m" || ctf === "15m") {
+    const cached15 = readUpstoxCachedSeries(sym, "15m");
     const cached60 = readUpstoxCachedSeries(sym, "60m");
-    if (cached60 && cached60.candles.length >= 25) {
-      // Stitch cached 60m with resampled latest session bars
-      const resampled = resampleIntradayCandles(ctfCandles, 60);
+    const resampled = resampleIntradayCandles(ctfCandles, 60);
+    if (cached15 && cached15.candles.length >= 60) {
+      const map = new Map<number, Candle>();
+      for (const c of resampleIntradayCandles(cached15.candles, 60)) map.set(c.time, c);
+      for (const c of resampled) map.set(c.time, c);
+      htfCandles = Array.from(map.values()).sort((a, b) => a.time - b.time);
+    } else if (cached60 && cached60.candles.length >= 25) {
       const map = new Map<number, Candle>();
       for (const c of cached60.candles) map.set(c.time, c);
       for (const c of resampled) map.set(c.time, c);
       htfCandles = Array.from(map.values()).sort((a, b) => a.time - b.time);
     } else if (brokerManager.isUpstoxEffective() && upstoxRateLimiter.getBudgetStats().remaining30m > 80) {
       try {
-        const up60 = await brokerManager.fetchCandles(sym, "60m", 45);
-        if (up60 && up60.candles.length >= 20) htfCandles = up60.candles;
+        // Fetch 15m (1 chunk = ~20 trading days) and resample to 60m so both 15m and 1H caches get populated!
+        const up15 = await brokerManager.fetchCandles(sym, "15m", 28);
+        if (up15 && up15.candles.length >= 40) {
+          const map = new Map<number, Candle>();
+          for (const c of resampleIntradayCandles(up15.candles, 60)) map.set(c.time, c);
+          for (const c of resampled) map.set(c.time, c);
+          htfCandles = Array.from(map.values()).sort((a, b) => a.time - b.time);
+        }
       } catch {
         // fallback below
       }
     }
     if (htfCandles.length < 20) {
-      const resampled = resampleIntradayCandles(ctfCandles, 60);
       const daily = MARKET_STATE.daily.get(sym) || MARKET_STATE.daily.get(`IDX:${sym === "NIFTY" ? "NIFTY 50" : sym === "BANKNIFTY" ? "NIFTY BANK" : sym}`);
       if (daily && daily.candles.length >= 10 && resampled.length) {
         const firstDate = istDateStr(resampled[0].time);

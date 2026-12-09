@@ -174,6 +174,9 @@ export interface UpstoxFullQuote {
   oiDayLow?: number;
   upperCircuit?: number;
   lowerCircuit?: number;
+  bid1?: number;
+  ask1?: number;
+  spreadPct?: number;
 }
 
 export interface UpstoxVerificationResult {
@@ -435,12 +438,19 @@ export function clearRuntimeUpstoxToken(): void {
 
 // ==================== INSTRUMENT MASTER RESOLUTION (12h CACHE) ====================
 
+const INSTRUMENT_CACHE_VERSION = 2;
+
 interface InstrumentCacheFile {
+  version?: number;
   fetchedAt: number;
-  eqMap: Record<string, string>; // trading_symbol -> instrument_key (NSE_EQ|ISIN)
+  eqMap: Record<string, string>;    // trading_symbol -> instrument_key (NSE_EQ|ISIN)
+  indexMap?: Record<string, string>; // normalized index name -> instrument_key (NSE_INDEX|...)
+  futMap?: Record<string, string>;   // underlying_symbol -> nearest active NSE_FO|... FUT key
 }
 
 let instrumentMap: Map<string, string> | null = null;
+let indexInstrumentMap: Map<string, string> | null = null;
+let futuresInstrumentMap: Map<string, string> | null = null;
 let instrumentFetchedAt = 0;
 let instrumentLoadPromise: Promise<Map<string, string>> | null = null;
 
@@ -448,16 +458,29 @@ function instrumentCacheFilePath(): string {
   return path.join(getUpstoxCacheRoot(), "nse_instruments.json");
 }
 
+function normalizeIdxKey(s: string): string {
+  return s.toUpperCase().replace(/\s+/g, " ").trim();
+}
+
 function loadInstrumentsFromDisk(): Map<string, string> | null {
   try {
     const fp = instrumentCacheFilePath();
     if (!fs.existsSync(fp)) return null;
     const raw = JSON.parse(fs.readFileSync(fp, "utf8")) as InstrumentCacheFile;
-    if (!raw || !raw.eqMap || Date.now() - raw.fetchedAt > INSTRUMENT_CACHE_TTL_MS) {
+    if (
+      !raw ||
+      raw.version !== INSTRUMENT_CACHE_VERSION ||
+      !raw.eqMap ||
+      !raw.indexMap ||
+      !raw.futMap ||
+      Date.now() - raw.fetchedAt > INSTRUMENT_CACHE_TTL_MS
+    ) {
       return null;
     }
     const m = new Map<string, string>(Object.entries(raw.eqMap));
     instrumentMap = m;
+    indexInstrumentMap = new Map<string, string>(Object.entries(raw.indexMap));
+    futuresInstrumentMap = new Map<string, string>(Object.entries(raw.futMap));
     instrumentFetchedAt = raw.fetchedAt;
     return m;
   } catch {
@@ -465,8 +488,72 @@ function loadInstrumentsFromDisk(): Map<string, string> | null {
   }
 }
 
+function parseExpiryMs(exp: unknown): number {
+  if (typeof exp === "number" && Number.isFinite(exp)) {
+    return exp > 1e12 ? exp : exp * 1000;
+  }
+  if (typeof exp === "string" && exp.trim()) {
+    const num = Number(exp);
+    if (Number.isFinite(num) && num > 1e8) return num > 1e12 ? num : num * 1000;
+    const ms = Date.parse(exp.trim());
+    if (Number.isFinite(ms)) return ms;
+  }
+  return 0;
+}
+
+function registerSectorAliases(idxMap: Map<string, string>, idxObj: Record<string, string>): void {
+  // Dynamically map all 20 SECTORS index names (including Defence, Tourism, Chemicals, Cap Markets, Cement, Telecom)
+  const sectorMatchers: Array<[string, RegExp[]]> = [
+    ["NIFTY INDIA DEFENCE", [/^NIFTY IND(IA)? DEFENCE$/i, /DEFENCE/i]],
+    ["NIFTY INDIA TOURISM", [/^NIFTY IND(IA)? TOURISM$/i, /TOURISM/i]],
+    ["NIFTY CHEMICALS", [/^NIFTY CHEMICALS?$/i, /CHEMICAL/i]],
+    ["NIFTY CAPITAL MARKETS", [/^NIFTY CAP(ITAL)? ?M(AR)?K(E)?TS?$/i, /CAPITAL MARKET/i]],
+    ["NIFTY CEMENT", [/^NIFTY (INDIA )?CEMENT$/i, /CEMENT/i]],
+    ["NIFTY TELECOM", [/^NIFTY (INDIA )?TELECOM/i, /TELECOM/i]],
+    ["NIFTY ENERGY", [/^NIFTY ENERGY$/i]],
+    ["NIFTY INFRASTRUCTURE", [/^NIFTY INFRA/i]],
+    ["NIFTY CONSUMER DURABLES", [/^NIFTY CONS(UME)?R DUR(A)?BL/i]],
+    ["NIFTY METAL", [/^NIFTY METAL$/i]],
+    ["NIFTY AUTO", [/^NIFTY AUTO$/i]],
+    ["NIFTY PSU BANK", [/^NIFTY PSU BANK$/i]],
+    ["NIFTY REALTY", [/^NIFTY REALTY$/i]],
+    ["NIFTY FMCG", [/^NIFTY FMCG$/i]],
+    ["NIFTY FINANCIAL SERVICES", [/^NIFTY FIN(ANCIAL)? SERV/i]],
+    ["NIFTY HEALTHCARE INDEX", [/^NIFTY HEALTHCARE/i]],
+    ["NIFTY IT", [/^NIFTY IT$/i]],
+    ["NIFTY BANK", [/^NIFTY BANK$/i]],
+    ["NIFTY PHARMA", [/^NIFTY PHARMA$/i]],
+    ["NIFTY MEDIA", [/^NIFTY MEDIA$/i]],
+  ];
+
+  const entries = Array.from(idxMap.entries());
+  for (const [canonical, patterns] of sectorMatchers) {
+    if (idxMap.has(canonical)) continue;
+    let found: string | null = null;
+    for (const pat of patterns) {
+      const hit = entries.find(([k]) => pat.test(k));
+      if (hit) {
+        found = hit[1];
+        break;
+      }
+    }
+    if (found) {
+      idxMap.set(canonical, found);
+      idxObj[canonical] = found;
+      idxMap.set(`IDX:${canonical}`, found);
+      idxObj[`IDX:${canonical}`] = found;
+    }
+  }
+}
+
 export async function ensureNseInstrumentMap(force = false): Promise<Map<string, string>> {
-  if (!force && instrumentMap && Date.now() - instrumentFetchedAt < INSTRUMENT_CACHE_TTL_MS) {
+  if (
+    !force &&
+    instrumentMap &&
+    indexInstrumentMap &&
+    futuresInstrumentMap &&
+    Date.now() - instrumentFetchedAt < INSTRUMENT_CACHE_TTL_MS
+  ) {
     return instrumentMap;
   }
   if (!force) {
@@ -479,7 +566,7 @@ export async function ensureNseInstrumentMap(force = false): Promise<Map<string,
     try {
       const res = await fetch(UPSTOX_NSE_INSTRUMENTS_URL, {
         headers: { Accept: "application/gzip, application/json" },
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(25_000),
       });
       if (!res.ok) {
         throw new Error(`Upstox instruments HTTP ${res.status}`);
@@ -494,28 +581,81 @@ export async function ensureNseInstrumentMap(force = false): Promise<Map<string,
         segment?: string;
         instrument_type?: string;
         trading_symbol?: string;
+        name?: string;
+        underlying_symbol?: string;
+        asset_symbol?: string;
+        expiry?: number | string;
         instrument_key?: string;
       }>;
 
       const eqObj: Record<string, string> = {};
       const m = new Map<string, string>();
+      const idxObj: Record<string, string> = {};
+      const idxMap = new Map<string, string>();
+      const futBest = new Map<string, { expiryMs: number; key: string }>();
+
+      // Start of today in IST (allow contracts expiring today)
+      const nowIstDayStart = Date.now() - 12 * 60 * 60 * 1000;
+
       for (const item of items) {
+        const key = item.instrument_key;
+        if (!key) continue;
+
         if (
           item.segment === "NSE_EQ" &&
           (item.instrument_type === "EQ" || item.instrument_type === "BE") &&
-          item.trading_symbol &&
-          item.instrument_key
+          item.trading_symbol
         ) {
           const sym = item.trading_symbol.toUpperCase().trim();
-          // Prefer EQ over BE if both exist
           if (!m.has(sym) || item.instrument_type === "EQ") {
-            m.set(sym, item.instrument_key);
-            eqObj[sym] = item.instrument_key;
+            m.set(sym, key);
+            eqObj[sym] = key;
+          }
+          continue;
+        }
+
+        if (item.segment === "NSE_INDEX") {
+          const candidates = [
+            item.name,
+            item.trading_symbol,
+            key.includes("|") ? key.split("|")[1] : "",
+          ];
+          for (const rawName of candidates) {
+            if (!rawName) continue;
+            const norm = normalizeIdxKey(rawName);
+            if (!norm) continue;
+            if (!idxMap.has(norm)) {
+              idxMap.set(norm, key);
+              idxObj[norm] = key;
+            }
+          }
+          continue;
+        }
+
+        if (item.segment === "NSE_FO" && item.instrument_type === "FUT") {
+          const under = (item.underlying_symbol || item.asset_symbol || "").toUpperCase().trim();
+          if (!under) continue;
+          const expMs = parseExpiryMs(item.expiry);
+          if (expMs < nowIstDayStart) continue;
+          const prev = futBest.get(under);
+          if (!prev || expMs < prev.expiryMs) {
+            futBest.set(under, { expiryMs: expMs, key });
           }
         }
       }
 
+      registerSectorAliases(idxMap, idxObj);
+
+      const futObj: Record<string, string> = {};
+      const futMap = new Map<string, string>();
+      for (const [under, rec] of futBest.entries()) {
+        futMap.set(under, rec.key);
+        futObj[under] = rec.key;
+      }
+
       instrumentMap = m;
+      indexInstrumentMap = idxMap;
+      futuresInstrumentMap = futMap;
       instrumentFetchedAt = Date.now();
 
       try {
@@ -523,7 +663,13 @@ export async function ensureNseInstrumentMap(force = false): Promise<Map<string,
         const tmp = `${fp}.tmp`;
         fs.writeFileSync(
           tmp,
-          JSON.stringify({ fetchedAt: instrumentFetchedAt, eqMap: eqObj }),
+          JSON.stringify({
+            version: INSTRUMENT_CACHE_VERSION,
+            fetchedAt: instrumentFetchedAt,
+            eqMap: eqObj,
+            indexMap: idxObj,
+            futMap: futObj,
+          }),
           "utf8"
         );
         fs.renameSync(tmp, fp);
@@ -542,12 +688,28 @@ export async function ensureNseInstrumentMap(force = false): Promise<Map<string,
   return instrumentLoadPromise;
 }
 
+export async function resolveUpstoxFuturesKey(symRaw: string): Promise<string | null> {
+  const clean = symRaw.trim().toUpperCase();
+  if (!clean) return null;
+  const bare = clean.endsWith(".NS") ? clean.slice(0, -3) : clean;
+  await ensureNseInstrumentMap();
+  return futuresInstrumentMap?.get(bare) || null;
+}
+
+export function getLoadedSectorIndexCount(): number {
+  return indexInstrumentMap ? indexInstrumentMap.size : 0;
+}
+
+export function getLoadedFuturesCount(): number {
+  return futuresInstrumentMap ? futuresInstrumentMap.size : 0;
+}
+
 export async function resolveUpstoxInstrumentKey(symRaw: string): Promise<string | null> {
   const clean = symRaw.trim().toUpperCase();
   if (!clean) return null;
 
   // Already a raw Upstox instrument key (strictly validated format)
-  if (/^(NSE_EQ|NSE_INDEX|BSE_INDEX|BSE_EQ)\|[A-Za-z0-9 _-]+$/.test(clean)) {
+  if (/^(NSE_EQ|NSE_FO|NSE_INDEX|BSE_INDEX|BSE_EQ)\|[A-Za-z0-9 _-]+$/.test(clean)) {
     return symRaw.trim();
   }
 
@@ -563,6 +725,14 @@ export async function resolveUpstoxInstrumentKey(symRaw: string): Promise<string
   }
 
   const eqMap = await ensureNseInstrumentMap();
+
+  // Check dynamically parsed NSE_INDEX map (handles Defence, Tourism, Chemicals, Cap Markets, Cement, Telecom, etc.)
+  if (indexInstrumentMap) {
+    const idxNorm = normalizeIdxKey(bare.startsWith("IDX:") ? bare.slice(4) : bare);
+    const hit = indexInstrumentMap.get(idxNorm) || indexInstrumentMap.get(normalizeIdxKey(clean));
+    if (hit) return hit;
+  }
+
   return eqMap.get(bare) || null;
 }
 
@@ -700,6 +870,17 @@ function parseUpstoxQuoteEntry(
   const upperCircuit = Number.isFinite(Number(raw.upper_circuit_limit)) && Number(raw.upper_circuit_limit) > 0 ? Number(raw.upper_circuit_limit) : undefined;
   const lowerCircuit = Number.isFinite(Number(raw.lower_circuit_limit)) && Number(raw.lower_circuit_limit) > 0 ? Number(raw.lower_circuit_limit) : undefined;
 
+  // Extract Level-1 Top-of-Book bid/ask spread % from Upstox depth
+  const rawBid1 = Number(raw.depth?.buy?.[0]?.price);
+  const rawAsk1 = Number(raw.depth?.sell?.[0]?.price);
+  const bid1 = Number.isFinite(rawBid1) && rawBid1 > 0 ? rawBid1 : undefined;
+  const ask1 = Number.isFinite(rawAsk1) && rawAsk1 > 0 ? rawAsk1 : undefined;
+  let spreadPct: number | undefined;
+  if (bid1 != null && ask1 != null && ask1 >= bid1) {
+    const mid = (ask1 + bid1) / 2;
+    if (mid > 0) spreadPct = Math.round(((ask1 - bid1) / mid) * 10000) / 100;
+  }
+
   return {
     symbol: sym,
     instrumentKey: raw.instrument_token || requestedKey,
@@ -720,6 +901,9 @@ function parseUpstoxQuoteEntry(
     oiDayLow,
     upperCircuit,
     lowerCircuit,
+    bid1,
+    ask1,
+    spreadPct,
   };
 }
 
@@ -784,6 +968,42 @@ export async function fetchFullMarketQuotes(
     }
   }
 
+  return out;
+}
+
+/**
+ * Batch-polls near-month NSE_FO Futures quotes for the given underlying equity symbols
+ * in 1 single Upstox Full Market Quote v2 call (returns Map keyed by uppercase equity symbol).
+ */
+export async function fetchNearMonthFuturesQuotes(
+  underlyingSyms: string[],
+  overrideToken?: string
+): Promise<Map<string, UpstoxFullQuote>> {
+  const out = new Map<string, UpstoxFullQuote>();
+  if (!underlyingSyms.length) return out;
+
+  await ensureNseInstrumentMap();
+  if (!futuresInstrumentMap || futuresInstrumentMap.size === 0) return out;
+
+  const keyToSym = new Map<string, string>();
+  const keys: string[] = [];
+  for (const rawSym of underlyingSyms) {
+    const bare = rawSym.toUpperCase().replace(/\.NS$/, "");
+    const fk = futuresInstrumentMap.get(bare);
+    if (fk && !keyToSym.has(fk)) {
+      keyToSym.set(fk, bare);
+      keys.push(fk);
+    }
+  }
+  if (!keys.length) return out;
+
+  const rawQuotes = await fetchFullMarketQuotes(keys, overrideToken);
+  for (const [fk, q] of rawQuotes.entries()) {
+    const bare = keyToSym.get(fk);
+    if (bare) {
+      out.set(bare, { ...q, symbol: bare });
+    }
+  }
   return out;
 }
 

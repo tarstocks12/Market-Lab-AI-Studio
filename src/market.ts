@@ -14,8 +14,11 @@ import {
 } from "./universe.ts";
 import { readSmc, type Candle, type DailyLevels, type SmcRead } from "./smc.ts";
 import { getMarketNews, getSectorNews, getStockNews, type NewsItem } from "./news.ts";
+import fs from "fs";
+import path from "path";
 import { brokerManager } from "../server/brokers/brokerManager.ts";
-import { readUpstoxCachedSeries } from "../server/brokers/upstoxCache.ts";
+import { upstoxRateLimiter } from "../server/brokers/upstoxAdapter.ts";
+import { getUpstoxCacheRoot, readUpstoxCachedSeries } from "../server/brokers/upstoxCache.ts";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -70,6 +73,15 @@ export interface SparkEntry {
   prevOi?: number;
   upperCircuit?: number;
   lowerCircuit?: number;
+  futuresLtp?: number;
+  futuresBasisPct?: number;
+  futuresOi?: number;
+  prevFuturesOi?: number;
+  oiChangePct?: number;
+  bid1?: number;
+  ask1?: number;
+  spreadPct?: number;
+  depthImbalanceEma?: number;
 }
 
 export interface DailySeries {
@@ -1016,6 +1028,22 @@ function recomputeSnapshots() {
       });
     }
   }
+  // Dynamically resolved Upstox NSE_INDEX sectors (Defence, Tourism, Chemicals, Cap Markets, Cement, Telecom, etc.)
+  for (const sec of SECTORS) {
+    if (!YAHOO_INDICES[sec.index]) {
+      const sp = MARKET_STATE.spark.get(sec.index);
+      if (sp) {
+        MARKET_STATE.sectorIndices.set(sec.index, {
+          last: r2(sp.ltp)!,
+          pct: r2(((sp.ltp / sp.prev) - 1) * 100)!,
+          prev: r2(sp.prev)!,
+          open: r2(sp.open)!,
+          live: Boolean(sp.live),
+          path: buildPath(sp.timestamps, sp.closes, sp.prev),
+        });
+      }
+    }
+  }
   for (const sec of SECTORS) {
     if (!MARKET_STATE.sectorIndices.has(sec.index)) {
       const mem = membersForSector(sec);
@@ -1085,6 +1113,8 @@ let upstoxHydrationInFlight: Promise<void> | null = null;
 let upstoxHydratedSessionKey = "";
 let holidayConfirmedDate = "";
 
+const SECTOR_INDEX_NAMES = new Set<string>(SECTORS.map((s) => s.index));
+
 function dailyKeyForYahooSym(ySym: string): string {
   if (ySym === "^NSEI") return "IDX:NIFTY 50";
   if (ySym === "^NSEBANK") return "IDX:NIFTY BANK";
@@ -1092,6 +1122,7 @@ function dailyKeyForYahooSym(ySym: string): string {
   for (const [ixName, y] of Object.entries(YAHOO_INDICES)) {
     if (y === ySym) return `IDX:${ixName}`;
   }
+  if (SECTOR_INDEX_NAMES.has(ySym)) return `IDX:${ySym}`;
   return ySym.endsWith(".NS") ? ySym.slice(0, -3) : ySym;
 }
 
@@ -1102,7 +1133,74 @@ function upstoxSymForYahooSym(ySym: string): string {
   for (const [ixName, y] of Object.entries(YAHOO_INDICES)) {
     if (y === ySym) return ixName;
   }
+  if (SECTOR_INDEX_NAMES.has(ySym)) return ySym;
   return ySym.endsWith(".NS") ? ySym.slice(0, -3) : ySym;
+}
+
+// Persistent day-open / prior-EOD Futures OI baseline store (survives restarts, rolls on new sessionDate)
+interface PersistedOiBaseline {
+  sessionDate: string;
+  baselineOi: Record<string, number>;
+  latestOi: Record<string, number>;
+}
+let oiBaselineState: PersistedOiBaseline | null = null;
+let lastFuturesPollAt = 0;
+let lastFuturesPollSession = "";
+
+function oiBaselinePath(): string {
+  return path.join(getUpstoxCacheRoot(), "futures_oi_baseline.json");
+}
+
+function loadOiBaseline(sessionDate: string): PersistedOiBaseline {
+  if (oiBaselineState && oiBaselineState.sessionDate === sessionDate) {
+    return oiBaselineState;
+  }
+  try {
+    const fp = oiBaselinePath();
+    if (fs.existsSync(fp)) {
+      const parsed = JSON.parse(fs.readFileSync(fp, "utf8")) as PersistedOiBaseline;
+      if (parsed && parsed.sessionDate === sessionDate && parsed.baselineOi) {
+        oiBaselineState = parsed;
+        return parsed;
+      }
+      // Session rolled to a new trading day -> yesterday's latestOi becomes today's prior EOD baseline!
+      if (parsed && parsed.latestOi && Object.keys(parsed.latestOi).length > 0) {
+        oiBaselineState = {
+          sessionDate,
+          baselineOi: { ...parsed.latestOi },
+          latestOi: {},
+        };
+        return oiBaselineState;
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+  oiBaselineState = { sessionDate, baselineOi: {}, latestOi: {} };
+  return oiBaselineState;
+}
+
+function persistOiBaseline(state: PersistedOiBaseline): void {
+  try {
+    const fp = oiBaselinePath();
+    const tmp = `${fp}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(state), "utf8");
+    fs.renameSync(tmp, fp);
+  } catch {
+    // Non-fatal
+  }
+}
+
+function smoothDepthImbalance(
+  prevEma: number | undefined,
+  buyQty: number | undefined,
+  sellQty: number | undefined
+): number | undefined {
+  if (buyQty == null || sellQty == null || buyQty + sellQty <= 0) return prevEma;
+  const raw = ((buyQty - sellQty) / (buyQty + sellQty)) * 100;
+  if (prevEma == null || !Number.isFinite(prevEma)) return r2(raw) ?? undefined;
+  const alpha = 0.35;
+  return r2(alpha * raw + (1 - alpha) * prevEma) ?? undefined;
 }
 
 /**
@@ -1231,6 +1329,21 @@ function applyCandlesToSpark(
     source: "upstox_readonly",
     sessionDate,
     hasFullIntraday: candles.length >= 12,
+    totalBuyQty: existing?.totalBuyQty,
+    totalSellQty: existing?.totalSellQty,
+    oi: existing?.oi,
+    prevOi: existing?.prevOi,
+    upperCircuit: existing?.upperCircuit,
+    lowerCircuit: existing?.lowerCircuit,
+    futuresLtp: existing?.futuresLtp,
+    futuresBasisPct: existing?.futuresBasisPct,
+    futuresOi: existing?.futuresOi,
+    prevFuturesOi: existing?.prevFuturesOi,
+    oiChangePct: existing?.oiChangePct,
+    bid1: existing?.bid1,
+    ask1: existing?.ask1,
+    spreadPct: existing?.spreadPct,
+    depthImbalanceEma: existing?.depthImbalanceEma,
   });
 }
 
@@ -1476,7 +1589,11 @@ async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
   }
   const sessionDate = MARKET_STATE.activeSessionDate;
 
-  const idxSyms = Array.from(new Set([...Object.values(SM_INDICES), ...Object.values(YAHOO_INDICES)]));
+  // Include all 20 SECTORS index keys (both YAHOO_INDICES + dynamically mapped NSE_INDEX sectors like Defence, Tourism, Chemicals, Cap Markets, Cement, Telecom)
+  const extraUpstoxSectors = SECTORS.filter((s) => !YAHOO_INDICES[s.index]).map((s) => s.index);
+  const idxSyms = Array.from(
+    new Set([...Object.values(SM_INDICES), ...Object.values(YAHOO_INDICES), ...extraUpstoxSectors])
+  );
   const stockSyms = includeStocks ? STOCK_LIST.map((s) => `${s.sym}.NS`) : [];
   const allSyms = [...idxSyms, ...stockSyms];
 
@@ -1510,6 +1627,12 @@ async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
       q.prevCloseValid,
       q.ltp,
       existingLivePrev
+    );
+
+    const smoothedDepth = smoothDepthImbalance(
+      prevEntry?.depthImbalanceEma,
+      q.totalBuyQty,
+      q.totalSellQty
     );
 
     const hasFullUpstox =
@@ -1571,9 +1694,13 @@ async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
           prevOi: prevEntry.oi ?? prevEntry.prevOi,
           upperCircuit: q.upperCircuit ?? prevEntry.upperCircuit,
           lowerCircuit: q.lowerCircuit ?? prevEntry.lowerCircuit,
+          bid1: q.bid1 ?? prevEntry.bid1,
+          ask1: q.ask1 ?? prevEntry.ask1,
+          spreadPct: q.spreadPct ?? prevEntry.spreadPct,
+          depthImbalanceEma: smoothedDepth,
         });
       } else {
-        // Closed EOD: preserve full 09:15-15:30 curve intact, only refresh authoritative prev/vwap/volume
+        // Closed EOD: preserve full 09:15-15:30 curve intact, only refresh authoritative prev/vwap/volume/telemetry
         MARKET_STATE.spark.set(ySym, {
           ...prevEntry,
           prev,
@@ -1585,6 +1712,10 @@ async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
           prevOi: prevEntry.oi ?? prevEntry.prevOi,
           upperCircuit: q.upperCircuit ?? prevEntry.upperCircuit,
           lowerCircuit: q.lowerCircuit ?? prevEntry.lowerCircuit,
+          bid1: q.bid1 ?? prevEntry.bid1,
+          ask1: q.ask1 ?? prevEntry.ask1,
+          spreadPct: q.spreadPct ?? prevEntry.spreadPct,
+          depthImbalanceEma: smoothedDepth,
         });
       }
       continue;
@@ -1614,6 +1745,10 @@ async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
         prevOi: prevEntry?.oi ?? prevEntry?.prevOi,
         upperCircuit: q.upperCircuit ?? prevEntry?.upperCircuit,
         lowerCircuit: q.lowerCircuit ?? prevEntry?.lowerCircuit,
+        bid1: q.bid1 ?? prevEntry?.bid1,
+        ask1: q.ask1 ?? prevEntry?.ask1,
+        spreadPct: q.spreadPct ?? prevEntry?.spreadPct,
+        depthImbalanceEma: smoothedDepth,
       });
       // Still hydrate daily if daily series isn't from Upstox yet
       const d = MARKET_STATE.daily.get(dailyKey);
@@ -1651,7 +1786,80 @@ async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
       oi: q.oi,
       upperCircuit: q.upperCircuit,
       lowerCircuit: q.lowerCircuit,
+      bid1: q.bid1,
+      ask1: q.ask1,
+      spreadPct: q.spreadPct,
+      depthImbalanceEma: smoothedDepth,
+      futuresLtp: prevEntry?.futuresLtp,
+      futuresBasisPct: prevEntry?.futuresBasisPct,
+      futuresOi: prevEntry?.futuresOi,
+      prevFuturesOi: prevEntry?.prevFuturesOi,
+      oiChangePct: prevEntry?.oiChangePct,
     });
+  }
+
+  // Batch-poll near-month NSE_FO futures (1 single API call for all ~141 stocks)
+  // Throttled: every 20s during live market, or once per closed EOD session, strictly respecting shared budget
+  const shouldPollFutures =
+    includeStocks &&
+    upstoxRateLimiter.getBudgetStats().remaining30m > 45 &&
+    (isLive
+      ? Date.now() - lastFuturesPollAt >= 20_000
+      : lastFuturesPollSession !== sessionDate || Date.now() - lastFuturesPollAt >= 15 * 60 * 1000);
+
+  if (shouldPollFutures) {
+    lastFuturesPollAt = Date.now();
+    lastFuturesPollSession = sessionDate;
+    try {
+      const futQuotes = await brokerManager.fetchFuturesQuotesBatch(STOCK_LIST.map((s) => s.sym));
+      if (futQuotes && futQuotes.size > 0) {
+        const oiState = loadOiBaseline(sessionDate);
+        let baselineDirty = false;
+        for (const [sym, fq] of futQuotes.entries()) {
+          const sp = MARKET_STATE.spark.get(`${sym}.NS`);
+          if (!sp) continue;
+          const futOi = fq.oi ?? sp.futuresOi;
+          if (futOi != null && futOi > 0) {
+            if (!oiState.baselineOi[sym]) {
+              // Seed baseline with intraday oi_day_low/oi_day_high midpoint or day-open OI if no prior-EOD exists yet
+              oiState.baselineOi[sym] =
+                fq.oiDayLow && fq.oiDayLow > 0 && Math.abs(futOi - fq.oiDayLow) / futOi > 0.001
+                  ? fq.oiDayLow
+                  : futOi;
+              baselineDirty = true;
+            }
+            if (oiState.latestOi[sym] !== futOi) {
+              oiState.latestOi[sym] = futOi;
+              baselineDirty = true;
+            }
+          }
+          const prevFutOi = oiState.baselineOi[sym] ?? sp.prevFuturesOi;
+          const oiChangePct =
+            futOi != null && prevFutOi != null && prevFutOi > 0
+              ? r2(((futOi - prevFutOi) / prevFutOi) * 100) ?? undefined
+              : undefined;
+          const futuresBasisPct =
+            fq.ltp > 0 && sp.ltp > 0
+              ? r2(((fq.ltp - sp.ltp) / sp.ltp) * 100) ?? undefined
+              : sp.futuresBasisPct;
+
+          sp.futuresLtp = fq.ltp || sp.futuresLtp;
+          sp.futuresBasisPct = futuresBasisPct;
+          sp.futuresOi = futOi;
+          sp.prevFuturesOi = prevFutOi;
+          sp.oiChangePct = oiChangePct;
+          if (fq.oi != null && fq.oi > 0) {
+            sp.oi = fq.oi;
+            sp.prevOi = prevFutOi;
+          }
+        }
+        if (baselineDirty) {
+          persistOiBaseline(oiState);
+        }
+      }
+    } catch {
+      // Non-fatal: equity quotes remain intact
+    }
   }
 
   recomputeSnapshots();

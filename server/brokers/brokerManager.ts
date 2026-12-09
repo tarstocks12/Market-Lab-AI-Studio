@@ -6,6 +6,7 @@ import {
   clearRuntimeUpstoxToken,
   ensureNseInstrumentMap,
   fetchFullMarketQuotes,
+  fetchNearMonthFuturesQuotes,
   fetchUpstoxCandles,
   fetchUpstoxLatestTradingDate,
   fetchUpstoxSessionIntradayCandles,
@@ -336,6 +337,19 @@ class BrokerManager {
         this.lastError = null;
       }
       return map;
+    } catch (err) {
+      this.handleRuntimeError(err);
+      return null;
+    }
+  }
+
+  /**
+   * Batch near-month NSE_FO futures quotes (OI, LTP, Basis) in 1 single Full Market Quote v2 call.
+   */
+  async fetchFuturesQuotesBatch(underlyingSyms: string[]): Promise<Map<string, UpstoxFullQuote> | null> {
+    if (!this.isUpstoxEffective()) return null;
+    try {
+      return await fetchNearMonthFuturesQuotes(underlyingSyms);
     } catch (err) {
       this.handleRuntimeError(err);
       return null;
