@@ -167,6 +167,13 @@ export interface UpstoxFullQuote {
   vwap: number; // average_price from Upstox Full Market Quote v2
   netChange: number;
   timestamp: number; // Unix seconds
+  totalBuyQty?: number;
+  totalSellQty?: number;
+  oi?: number;
+  oiDayHigh?: number;
+  oiDayLow?: number;
+  upperCircuit?: number;
+  lowerCircuit?: number;
 }
 
 export interface UpstoxVerificationResult {
@@ -685,6 +692,14 @@ function parseUpstoxQuoteEntry(
     }
   }
 
+  const totalBuyQty = Number.isFinite(Number(raw.total_buy_quantity)) ? Number(raw.total_buy_quantity) : undefined;
+  const totalSellQty = Number.isFinite(Number(raw.total_sell_quantity)) ? Number(raw.total_sell_quantity) : undefined;
+  const oi = Number.isFinite(Number(raw.oi)) && Number(raw.oi) > 0 ? Number(raw.oi) : undefined;
+  const oiDayHigh = Number.isFinite(Number(raw.oi_day_high)) && Number(raw.oi_day_high) > 0 ? Number(raw.oi_day_high) : undefined;
+  const oiDayLow = Number.isFinite(Number(raw.oi_day_low)) && Number(raw.oi_day_low) > 0 ? Number(raw.oi_day_low) : undefined;
+  const upperCircuit = Number.isFinite(Number(raw.upper_circuit_limit)) && Number(raw.upper_circuit_limit) > 0 ? Number(raw.upper_circuit_limit) : undefined;
+  const lowerCircuit = Number.isFinite(Number(raw.lower_circuit_limit)) && Number(raw.lower_circuit_limit) > 0 ? Number(raw.lower_circuit_limit) : undefined;
+
   return {
     symbol: sym,
     instrumentKey: raw.instrument_token || requestedKey,
@@ -698,6 +713,13 @@ function parseUpstoxQuoteEntry(
     vwap,
     netChange,
     timestamp: ts,
+    totalBuyQty,
+    totalSellQty,
+    oi,
+    oiDayHigh,
+    oiDayLow,
+    upperCircuit,
+    lowerCircuit,
   };
 }
 

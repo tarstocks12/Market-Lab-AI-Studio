@@ -25,6 +25,7 @@ import {
 } from "./src/swing.ts";
 import { buildResearchReport } from "./src/research.ts";
 import { getLayaSmartMoneySnapshot } from "./src/laya.ts";
+import { buildChartOscillatorSeries, getOscillatorSmartMoneySnapshot } from "./src/oscillator.ts";
 import {
   archiveCurrentEodSession,
   formatTradingDayLabel,
@@ -213,6 +214,16 @@ app.get("/api/laya/sm/live", async (req, res) => {
   }
 });
 
+app.get("/api/oscillator/sm/live", async (req, res) => {
+  try {
+    await ensureBooted();
+    const includePaths = String(req.query.paths ?? "1") !== "0";
+    res.json(getOscillatorSmartMoneySnapshot(includePaths));
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message || "oscillator live feed error" });
+  }
+});
+
 app.get("/api/sm/history/dates", async (_req, res) => {
   try {
     await ensureBooted();
@@ -248,6 +259,16 @@ app.get("/api/laya/sm/history", async (req, res) => {
   }
 });
 
+app.get("/api/oscillator/sm/history", async (req, res) => {
+  try {
+    await ensureBooted();
+    const dateKey = String(req.query.date || "").trim();
+    res.json(getHistoricalSmartMoneySnapshot(dateKey, "oscillator"));
+  } catch (e: any) {
+    res.status(400).json({ error: e?.message || "oscillator history error" });
+  }
+});
+
 app.get("/api/sm/archive/today", async (_req, res) => {
   try {
     await ensureBooted();
@@ -261,7 +282,12 @@ app.get("/api/sm/chart", async (req, res) => {
   try {
     const sym = String(req.query.sym || "NIFTY").toUpperCase();
     const tf = String(req.query.tf || "5m");
+    const wantOsc = String(req.query.osc || "") === "1" || String(req.query.osc || "") === "true";
     const data = await fetchChartCandles(sym, tf);
+    if (wantOsc && data && Array.isArray(data.candles) && data.candles.length >= 15) {
+      const osc = await buildChartOscillatorSeries(sym, data.tf || tf, data.candles);
+      return res.json({ ...data, osc });
+    }
     res.json(data);
   } catch (e: any) {
     res.status(500).json({ error: e?.message || "chart error" });

@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { MARKET_STATE, getSmartMoneySnapshot, type LiveIndexRow, type LiveStockRow } from "./market.ts";
 import { applyLayaToSnapshot, getLayaSmartMoneySnapshot } from "./laya.ts";
+import { applyOscillatorToSnapshot } from "./oscillator.ts";
 import { readSmc, type Candle, type DailyLevels } from "./smc.ts";
 import { STOCK_LIST, istDateStr } from "./universe.ts";
 
@@ -316,6 +317,7 @@ interface StoredDayBundle {
   label: string;
   primary: any;
   laya: any;
+  osc?: any;
   archivePayload: any;
 }
 
@@ -461,6 +463,7 @@ function computeDayBundle(dateKey: string): StoredDayBundle {
   };
 
   const layaSnap = applyLayaToSnapshot(primarySnap, true, dateKey);
+  const oscSnap = applyOscillatorToSnapshot(primarySnap, true, dateKey);
   const archivePayload = buildFirestoreArchivePayload(primarySnap, layaSnap, dateKey, "locked", "nse-history");
 
   return {
@@ -468,13 +471,19 @@ function computeDayBundle(dateKey: string): StoredDayBundle {
     label,
     primary: { ...primarySnap, archivePayload },
     laya: { ...layaSnap, archivePayload },
+    osc: { ...oscSnap, archivePayload },
     archivePayload,
   };
 }
 
 function loadOrCreateDayBundle(dateKey: string): StoredDayBundle {
   const mem = MEMORY_HISTORY.get(dateKey);
-  if (mem) return mem;
+  if (mem) {
+    if (!mem.osc && mem.primary) {
+      mem.osc = { ...applyOscillatorToSnapshot(mem.primary, true, dateKey), archivePayload: mem.archivePayload };
+    }
+    return mem;
+  }
 
   try {
     if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -482,6 +491,17 @@ function loadOrCreateDayBundle(dateKey: string): StoredDayBundle {
     if (fs.existsSync(filePath)) {
       const parsed = JSON.parse(fs.readFileSync(filePath, "utf8")) as StoredDayBundle;
       if (parsed?.primary?.stocks?.length && parsed?.laya?.stocks?.length) {
+        if (!parsed.osc) {
+          parsed.osc = {
+            ...applyOscillatorToSnapshot(parsed.primary, true, dateKey),
+            archivePayload: parsed.archivePayload,
+          };
+          try {
+            fs.writeFileSync(filePath, JSON.stringify(parsed), "utf8");
+          } catch {
+            // Non-fatal
+          }
+        }
         MEMORY_HISTORY.set(dateKey, parsed);
         return parsed;
       }
@@ -497,11 +517,12 @@ function loadOrCreateDayBundle(dateKey: string): StoredDayBundle {
   }
 }
 
-export function getHistoricalSmartMoneySnapshot(dateKey: string, engine: "primary" | "laya") {
+export function getHistoricalSmartMoneySnapshot(dateKey: string, engine: "primary" | "laya" | "oscillator") {
   if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dateKey)) {
     throw new Error("Invalid date format (expected YYYY-MM-DD)");
   }
   const bundle = loadOrCreateDayBundle(dateKey);
+  if (engine === "oscillator") return bundle.osc;
   return engine === "laya" ? bundle.laya : bundle.primary;
 }
 
@@ -536,6 +557,7 @@ export function archiveCurrentEodSession(dateKey: string): void {
       market: "archive",
     };
     const layaSnap = applyLayaToSnapshot(primarySnap, true, dateKey);
+    const oscSnap = applyOscillatorToSnapshot(primarySnap, true, dateKey);
     const archivePayload = buildFirestoreArchivePayload(
       primarySnap,
       layaSnap,
@@ -549,6 +571,7 @@ export function archiveCurrentEodSession(dateKey: string): void {
       label,
       primary: { ...primarySnap, archivePayload },
       laya: { ...layaSnap, archivePayload },
+      osc: { ...oscSnap, archivePayload },
       archivePayload,
     };
     fs.writeFileSync(filePath, JSON.stringify(bundle), "utf8");

@@ -21,6 +21,7 @@ html,body{margin:0;background:#edf0f3}
 #pagenav .tab:hover{border-color:#94a3b8;color:#141a26;background:#fff}
 #pagenav .tab.active{background:#141a26;border-color:#141a26;color:#ffffff}
 #pagenav .tab.laya.active{background:#2537a8;border-color:#2537a8;color:#ffffff}
+#pagenav .tab.osc.active{background:#7c2d12;border-color:#7c2d12;color:#ffffff}
 #pagenav .tab.top10.active{background:#0f766e;border-color:#0f766e;color:#ffffff}
 #pagenav .tab .badge{font:700 9.5px "JetBrains Mono",monospace;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.16);letter-spacing:.4px}
 #pagenav .tab:not(.active) .badge{background:#e2e8f0;color:#334155}
@@ -43,6 +44,7 @@ html,body{margin:0;background:#edf0f3}
   <div class="tabs">
     <a class="tab" id="tab-primary" href="/">Smart Money <span class="badge">PRIMARY</span></a>
     <a class="tab laya" id="tab-laya" href="/laya">Laya Intel | Smart Money <span class="badge">RLCD INTEL</span></a>
+    <a class="tab osc" id="tab-osc" href="/oscillator">Oscillator | SM <span class="badge">X-TSI REV</span></a>
     <a class="tab top10" id="tab-top10" href="/top10">Top 10 | Next-Day Alerts <span class="badge">NEXT DAY</span></a>
   </div>
   <div class="right">
@@ -65,20 +67,26 @@ html,body{margin:0;background:#edf0f3}
 <script>
 const URL_PAGE = new URLSearchParams(location.search).get("page");
 const IS_TOP10 = location.pathname.startsWith("/top10") || URL_PAGE === "top10";
-const IS_LAYA = !IS_TOP10 && (location.pathname.startsWith("/laya") || URL_PAGE === "laya");
+const IS_OSC = !IS_TOP10 && (location.pathname.startsWith("/oscillator") || URL_PAGE === "oscillator");
+const IS_LAYA = !IS_TOP10 && !IS_OSC && (location.pathname.startsWith("/laya") || URL_PAGE === "laya");
 window.__IS_LAYA = IS_LAYA;
+window.__IS_OSC = IS_OSC;
 window.__IS_TOP10 = IS_TOP10;
 document.title = IS_TOP10
   ? "Top 10 | Next-Day Alerts — Market Lab"
-  : IS_LAYA
-    ? "Laya Intel | Smart Money — Market Lab"
-    : "Smart Money — Market Lab";
-document.getElementById(IS_TOP10 ? "tab-top10" : IS_LAYA ? "tab-laya" : "tab-primary").classList.add("active");
+  : IS_OSC
+    ? "Oscillator | SM — Market Lab"
+    : IS_LAYA
+      ? "Laya Intel | Smart Money — Market Lab"
+      : "Smart Money — Market Lab";
+document.getElementById(IS_TOP10 ? "tab-top10" : IS_OSC ? "tab-osc" : IS_LAYA ? "tab-laya" : "tab-primary").classList.add("active");
 document.getElementById("nav-meta").textContent = IS_TOP10
   ? "Causal Next-Day Forecast · 30-Day Walk-Forward Audit"
-  : IS_LAYA
-    ? "Laya Calibrated System-1 · 5-Pillar SMC + HTF + Honest Abstain"
-    : "NSE F&O · Primary Displacement & Structure Engine";
+  : IS_OSC
+    ? "Macro-Weighted X-TSI Engine · WaveTrend 7/18 + Headroom Gate"
+    : IS_LAYA
+      ? "Laya Calibrated System-1 · 5-Pillar SMC + HTF + Honest Abstain"
+      : "NSE F&O · Primary Displacement & Structure Engine";
 
 function renderAuthBox(detail) {
   const box = document.getElementById("auth-box");
@@ -142,7 +150,7 @@ async function mount(hostId, url, extra = {}) {
     if (p === "querySelectorAll") return s => root.querySelectorAll(s);
     const v = t[p]; return typeof v === "function" ? v.bind(t) : v;
   }});
-  code.forEach(c => new Function("document", "IS_LAYA", c)(scoped, Boolean(extra.isLaya)));
+  code.forEach(c => new Function("document", "IS_LAYA", "IS_OSC", c)(scoped, Boolean(extra.isLaya), Boolean(extra.isOsc)));
 }
 (async () => {
   if (IS_TOP10) {
@@ -156,10 +164,10 @@ async function mount(hostId, url, extra = {}) {
     document.getElementById("boot").remove();
     return;
   }
-  await mount("smart-host", "/smart.html", {isLaya: IS_LAYA});
+  await mount("smart-host", "/smart.html", {isLaya: IS_LAYA, isOsc: IS_OSC});
   document.getElementById("boot").remove();
-  await mount("sector-host", "/sector.html", {isLaya: IS_LAYA});
-  await mount("lab-host", "/lab.html", {isLaya: IS_LAYA});
+  await mount("sector-host", "/sector.html", {isLaya: IS_LAYA, isOsc: IS_OSC});
+  await mount("lab-host", "/lab.html", {isLaya: IS_LAYA, isOsc: IS_OSC});
 })();
 </script>
 </body>

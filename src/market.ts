@@ -64,6 +64,12 @@ export interface SparkEntry {
   source?: "yahoo" | "upstox_readonly" | "seed";
   sessionDate?: string;
   hasFullIntraday?: boolean;
+  totalBuyQty?: number;
+  totalSellQty?: number;
+  oi?: number;
+  prevOi?: number;
+  upperCircuit?: number;
+  lowerCircuit?: number;
 }
 
 export interface DailySeries {
@@ -1559,6 +1565,12 @@ async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
           source: "upstox_readonly",
           sessionDate,
           hasFullIntraday: true,
+          totalBuyQty: q.totalBuyQty ?? prevEntry.totalBuyQty,
+          totalSellQty: q.totalSellQty ?? prevEntry.totalSellQty,
+          oi: q.oi ?? prevEntry.oi,
+          prevOi: prevEntry.oi ?? prevEntry.prevOi,
+          upperCircuit: q.upperCircuit ?? prevEntry.upperCircuit,
+          lowerCircuit: q.lowerCircuit ?? prevEntry.lowerCircuit,
         });
       } else {
         // Closed EOD: preserve full 09:15-15:30 curve intact, only refresh authoritative prev/vwap/volume
@@ -1567,6 +1579,12 @@ async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
           prev,
           volume: q.volume || prevEntry.volume,
           vwap: q.vwap || prevEntry.vwap,
+          totalBuyQty: q.totalBuyQty ?? prevEntry.totalBuyQty,
+          totalSellQty: q.totalSellQty ?? prevEntry.totalSellQty,
+          oi: q.oi ?? prevEntry.oi,
+          prevOi: prevEntry.oi ?? prevEntry.prevOi,
+          upperCircuit: q.upperCircuit ?? prevEntry.upperCircuit,
+          lowerCircuit: q.lowerCircuit ?? prevEntry.lowerCircuit,
         });
       }
       continue;
@@ -1590,6 +1608,12 @@ async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
         prev,
         volume: q.volume,
         vwap: q.vwap,
+        totalBuyQty: q.totalBuyQty ?? prevEntry?.totalBuyQty,
+        totalSellQty: q.totalSellQty ?? prevEntry?.totalSellQty,
+        oi: q.oi ?? prevEntry?.oi,
+        prevOi: prevEntry?.oi ?? prevEntry?.prevOi,
+        upperCircuit: q.upperCircuit ?? prevEntry?.upperCircuit,
+        lowerCircuit: q.lowerCircuit ?? prevEntry?.lowerCircuit,
       });
       // Still hydrate daily if daily series isn't from Upstox yet
       const d = MARKET_STATE.daily.get(dailyKey);
@@ -1622,6 +1646,11 @@ async function refreshLiveFromUpstox(includeStocks: boolean): Promise<boolean> {
       source: "upstox_readonly",
       sessionDate,
       hasFullIntraday: false,
+      totalBuyQty: q.totalBuyQty,
+      totalSellQty: q.totalSellQty,
+      oi: q.oi,
+      upperCircuit: q.upperCircuit,
+      lowerCircuit: q.lowerCircuit,
     });
   }
 

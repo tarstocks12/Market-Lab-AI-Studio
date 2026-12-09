@@ -82,6 +82,12 @@ button{font:500 11.5px "JetBrains Mono";background:#fff;border:1px solid var(--l
 button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 .mg{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:12px;margin-top:8px}
 #mcw{position:relative;height:460px;border:1px solid var(--line)}#mc{position:absolute;inset:0}#mo{position:absolute;inset:0;pointer-events:none;z-index:3}
+#moscw{margin-top:8px;border:1px solid var(--line);border-radius:4px;background:#fff;overflow:hidden}
+.mosc-hd{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:4px 8px;background:#f8fafc;border-bottom:1px solid #e6eaf0;font-size:10px;color:#334155}
+.mosc-hd b{color:var(--ink)}
+.mosc-leg{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mosc-leg i{display:inline-block;width:10px;height:2px;vertical-align:middle;margin-right:3px}
+#mosc{height:165px;width:100%}
 .lv h4{margin:10px 0 3px;font-size:10px;color:var(--muted);letter-spacing:.8px}
 .lv div{font-size:11.5px;margin:1px 0}
 .evs{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}.evs span{font-size:10.5px;border:1px solid var(--line);border-left:3px solid var(--blue);padding:1px 6px}
@@ -154,14 +160,19 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 @media (max-width:1100px){.rp-top{grid-template-columns:1fr 96px}.rp-sc{grid-column:1/-1}.rp-grid{grid-template-columns:1fr}.rp-swot{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* Laya Intel summary strip */
 .laya-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:linear-gradient(90deg,#eef2ff,#f8faff);border:1px solid #c7d2fe;border-left:4px solid #2537a8;border-radius:6px;padding:7px 12px;margin-bottom:8px;font-size:11px;color:#1e293b}
+.laya-strip.osc-strip{background:linear-gradient(90deg,#fff7ed,#fffbf7);border-color:#fed7aa;border-left-color:#7c2d12}
+.laya-strip.osc-strip .ls-title{color:#7c2d12}
+.laya-strip.osc-strip .ls-pill{border-color:#fed7aa}
 .laya-strip .ls-title{font:700 13px "Barlow Condensed",sans-serif;letter-spacing:.5px;color:#1e3a8a;display:flex;align-items:center;gap:6px}
 .laya-strip .ls-pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .laya-strip .ls-pill{background:#fff;border:1px solid #d5ddf8;border-radius:4px;padding:2px 8px;font-size:10.5px;color:#334155}
 .laya-strip .ls-pill b{color:#141a26}
 .tile .laya-ft{position:absolute;right:4px;top:4px;font-size:8.5px;font-weight:700;padding:0 4px;border-radius:2px;background:rgba(37,55,168,.92);color:#fff;z-index:2;letter-spacing:.2px;pointer-events:none}
+.tile .laya-ft.osc-pill{background:rgba(124,45,18,.92)}
 .tile:not(.big) .laya-ft{top:auto;bottom:2px;right:3px;font-size:8px}
 .tile .laya-ft.new{background:#15803d}
 .tile .laya-ft.bear-new{background:#b91c1c}
+.osc-chip{display:inline-block;font-size:9px;font-weight:700;padding:0 5px;border-radius:3px;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;margin-left:4px}
 /* Replay & 5-Day History Toolbar (matches Sector Map replay bar) */
 .sm-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:8px;margin-bottom:2px}
 .sm-hist{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:5px 10px}
@@ -218,6 +229,9 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 .laya-var.eq{color:var(--muted)}
 /* Laya vs Primary Variations Card */
 #laya-diff{margin-top:12px;background:#fff;border:1px solid #c7d2fe;border-radius:6px;overflow:hidden}
+#laya-diff.osc-diff{border-color:#fed7aa}
+#laya-diff.osc-diff .ld-head{background:#fff7ed;border-bottom-color:#fed7aa}
+#laya-diff.osc-diff .ld-head b{color:#7c2d12}
 .ld-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 12px;background:#eef2ff;border-bottom:1px solid #d5ddf8}
 .ld-head b{font:700 14px "Barlow Condensed",sans-serif;letter-spacing:.5px;color:#1e3a8a}
 .ld-head span{font-size:10.5px;color:#475569}
@@ -271,7 +285,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 <div id="modal"><div class="box" id="mbox">
   <div class="mh"><div><h2 id="mname"></h2><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><button id="mx">✕</button></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
-  <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
+  <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div id="moscw" style="display:none"><div class="mosc-hd" id="mosc-hd"></div><div id="mosc"></div></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
   <div class="note">Scroll or pinch to zoom · drag to move · switch each layer above · the last candle updates live every 3 seconds.</div>
 </div></div>
 <script>
@@ -281,12 +295,28 @@ const pc = (x, d = 2) => x == null ? "–" : (x > 0 ? "+" : "") + Number(x).toFi
 const C = {up: "#2f9e5f", down: "#d6455d", upL: "#9fd8b5", downL: "#f0a9b5", ink: "#141a26", blue: "#3b5bdb", grid: "#dfe3ea"};
 const NAMES = {NIFTY: "NIFTY", BANKNIFTY: "BANKNIFTY", SENSEX: "SENSEX"};
 const LAYA_MODE = typeof IS_LAYA !== "undefined" ? Boolean(IS_LAYA) : Boolean(window.__IS_LAYA);
+const OSC_MODE = typeof IS_OSC !== "undefined" ? Boolean(IS_OSC) : Boolean(window.__IS_OSC);
+const INTEL_MODE = LAYA_MODE || OSC_MODE;
+const getIntel = s => !s ? null : (OSC_MODE ? s.osc : LAYA_MODE ? s.laya : null);
+function xTsiShort(st, ago) {
+  if (st === "BULL_CROSS") return "X-TSI ↑ (0b)";
+  if (st === "BULL_FRESH") return `X-TSI ↑ (${ago ?? 1}b)`;
+  if (st === "BULL_CONT") return "1H TSI ↑";
+  if (st === "BEAR_CROSS") return "X-TSI ↓ (0b)";
+  if (st === "BEAR_FRESH") return `X-TSI ↓ (${ago ?? 1}b)`;
+  if (st === "BEAR_CONT") return "1H TSI ↓";
+  return "X-TSI –";
+}
 function getTradingViewUrl(symbol) {
   const raw = String(symbol || "").trim().toUpperCase();
   const tvSym = raw === "BAJAJ-AUTO" ? "BAJAJ_AUTO" : raw === "NAM-INDIA" ? "NAM_INDIA" : raw;
   return `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(tvSym)}`;
 }
-if (LAYA_MODE) {
+if (OSC_MODE) {
+  $("sm-title").textContent = "OSCILLATOR | SM";
+  $("sm-sub").textContent = "Macro-Weighted X-TSI Reversal & Pullback engine: 1D/1W Macro Trend Anchor, 1H X-TSI cross, WaveTrend 7/18 headroom gate & Upstox internals";
+  $("sm-note").textContent = "Oscillator | SM stage: Top 20 Bullish & Bearish tiles are selected by the Macro-Weighted X-TSI 2-round tournament (filtering out zero-headroom chases with 1H WT > 32 / < -32 and unconfirmed counter-macro crosses). Hover any stock or Top 20 row to inspect X-TSI state, Macro bias, Headroom & rank variation vs. Primary Smart Money.";
+} else if (LAYA_MODE) {
   $("sm-title").textContent = "LAYA INTEL | SMART MONEY";
   $("sm-sub").textContent = "Calibrated System-1 RLCD engine: 5-pillar SMC + HTF + sector alignment, Follow-Through & Trap Risk, honest Abstain gate";
   $("sm-note").textContent = "Laya Intel stage: Top 20 Bullish & Bearish tiles are selected by Laya's 2-round calibrated tournament (filtering out counter-structure moves, overextended chases, and lagging-sector traps). Hover any stock or Top 20 row to inspect Laya confidence and rank variation vs. Primary Smart Money.";
@@ -371,9 +401,12 @@ function tileHTML(s, big) {
   const r = s.read || {}, st = r.struct, side = s.side;
   const stars = Math.max(1, Math.min(5, Math.ceil(Math.abs(s.disp) / 0.8)));
   const tag = st ? `<span class="tag ${st.dir} ${st.type === "CHoCH" ? "choch" : ""}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</span>` : "";
-  const ly = LAYA_MODE && s.laya ? s.laya : null;
-  const layaPill = ly ? `<span class="laya-ft ${ly.variation === "ADDED" ? (side === "bull" ? "new" : "bear-new") : ""}">${ly.variation === "ADDED" ? "+NEW " : ""}FT ${ly.followThroughProb}%</span>` : "";
-  const det = big ? `<div class="det">ST ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</b> ${st.time}` : "–"}${ly ? ` · <b style="color:#1e3a8a">${esc(ly.action)}</b>` : ""}${r.ob ? `<br>OB ${Math.abs(r.ob.dist_pct)}% ${r.ob.dist_pct < 0 ? "below" : "above"}` : ""}${r.fvg ? `<br>FVG ${Math.abs(r.fvg.dist_pct)}% ${r.fvg.dist_pct < 0 ? "below" : "above"}` : ""}<br>LIQ ${s.liq && s.liq.length ? `<span style="color:var(--gold)">${s.liq.join(" + ")} swept</span>` : "not swept"}</div>` : "";
+  const intel = getIntel(s);
+  const pillCls = intel
+    ? (intel.variation === "ADDED" ? (side === "bull" ? "new" : "bear-new") : (OSC_MODE ? "osc-pill" : ""))
+    : "";
+  const layaPill = intel ? `<span class="laya-ft ${pillCls}">${intel.variation === "ADDED" ? "+NEW " : ""}FT ${intel.followThroughProb}%</span>` : "";
+  const det = big ? `<div class="det">ST ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</b> ${st.time}` : "–"}${intel ? ` · <b style="color:${OSC_MODE ? "#7c2d12" : "#1e3a8a"}">${esc(intel.action)}</b>` : ""}${OSC_MODE && intel ? `<br>OSC <b>${esc(xTsiShort(intel.xTsiState, intel.xTsiBarsAgo))}</b> · HR ${intel.headroomPts}pts · ${esc(intel.macroBias)}` : ""}${r.ob ? `<br>OB ${Math.abs(r.ob.dist_pct)}% ${r.ob.dist_pct < 0 ? "below" : "above"}` : ""}${r.fvg ? `<br>FVG ${Math.abs(r.fvg.dist_pct)}% ${r.fvg.dist_pct < 0 ? "below" : "above"}` : ""}<br>LIQ ${s.liq && s.liq.length ? `<span style="color:var(--gold)">${s.liq.join(" + ")} swept</span>` : "not swept"}</div>` : "";
   return `<div class="tile ${side} ${big ? "big" : ""}" data-s="${s.sym}" data-k="t:${s.sym}" data-v="${s.ltp}">
     <canvas></canvas>${layaPill}<div class="lab">${big ? `<span class="logo" style="color:${side === "bull" ? "var(--up)" : "var(--down)"}">${esc(s.sym[0])}</span>` : ""}<b style="display:inline">${esc(s.sym)}</b><br><span class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</span>${big ? `<br><span class="stars ${side === "bull" ? "up" : "down"}">${"●".repeat(stars)}<span style="opacity:.25">${"●".repeat(5 - stars)}</span></span>` : `<br>${tag}`}</div>
     <span class="rk ${side === "bull" ? "up" : "down"}">${String(s.rank).padStart(2, "0")}</span>${big || s.rank <= 7 ? `<span class="px" ${big ? 'style="bottom:46%"' : ""}>${s.ltp.toLocaleString("en-IN", {minimumFractionDigits: 2})}</span>` : ""}${det}</div>`;
@@ -628,10 +661,14 @@ function tip(s, e) {
   const t = $("tip"); t.style.display = "block";
   t.style.left = Math.min(innerWidth - 260, e.clientX + 14) + "px"; t.style.top = Math.min(innerHeight - 165, e.clientY + 14) + "px";
   const st = (s.read || {}).struct;
-  const ly = LAYA_MODE && s.laya ? s.laya : null;
-  const layaHtml = ly ? `<br><span style="color:#1e3a8a;font-weight:700">LAYA ${esc(ly.action)}</span> · FT ${ly.followThroughProb}% · Trap ${ly.trapRisk}%<br><span class="muted">Primary #${ly.primaryRank ?? "–"} → Laya #${ly.layaRank ?? "–"} · ${esc(ly.regime)}</span>` : "";
+  const intel = getIntel(s);
+  const intelHtml = intel
+    ? OSC_MODE
+      ? `<br><span style="color:#7c2d12;font-weight:700">OSC ${esc(intel.action)}</span> · FT ${intel.followThroughProb}% · Trap ${intel.trapRisk}%<br><span>${esc(xTsiShort(intel.xTsiState, intel.xTsiBarsAgo))} · Macro ${esc(intel.macroBias)} (${intel.macroScore}%) · HR ${intel.headroomPts}pts</span><br><span class="muted">1H WT ${intel.htfWt1} · 1H TSI ${intel.htfTsi} · RVOL ${intel.rvol}× · ${esc(intel.buildup)}</span><br><span class="muted">Primary #${intel.primaryRank ?? "–"} → Osc #${intel.oscRank ?? "–"} · ${esc(intel.regime)}</span>`
+      : `<br><span style="color:#1e3a8a;font-weight:700">LAYA ${esc(intel.action)}</span> · FT ${intel.followThroughProb}% · Trap ${intel.trapRisk}%<br><span class="muted">Primary #${intel.primaryRank ?? "–"} → Laya #${intel.layaRank ?? "–"} · ${esc(intel.regime)}</span>`
+    : "";
   t.innerHTML = `<b>${esc(s.sym)}</b> <span class="muted">· ${esc(s.sector)}</span><br>₹${s.ltp.toLocaleString("en-IN", {minimumFractionDigits: 2})} · <span class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</span><br>
-    DISPLACEMENT ${s.disp > 0 ? "+" : ""}${s.disp.toFixed(2)} · ${s.side === "bull" ? "BULLISH" : "BEARISH"} #${s.rank}<br>FROM THE OPEN ${pc(s.from_open)}<br>STRUCTURE ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}" style="font:700 10.5px JetBrains Mono">${st.type} ${st.dir === "bull" ? "↑" : "↓"} ${st.time}</b>` : "–"}${layaHtml}`;
+    DISPLACEMENT ${s.disp > 0 ? "+" : ""}${s.disp.toFixed(2)} · ${s.side === "bull" ? "BULLISH" : "BEARISH"} #${s.rank}<br>FROM THE OPEN ${pc(s.from_open)}<br>STRUCTURE ${st ? `<b class="${st.dir === "bull" ? "up" : "down"}" style="font:700 10.5px JetBrains Mono">${st.type} ${st.dir === "bull" ? "↑" : "↓"} ${st.time}</b>` : "–"}${intelHtml}`;
 }
 function nearestLine(mx, my) {
   let best = null, bd = 9;
@@ -675,8 +712,20 @@ function renderTop20() {
   const wrap = $("top20-wrap");
   if (!wrap || !D) return;
   const strip = $("laya-strip");
-  if (LAYA_MODE && D.laya_meta && strip) {
+  if (OSC_MODE && D.osc_meta && strip) {
+    const m = D.osc_meta;
+    strip.className = "laya-strip osc-strip";
+    strip.style.display = "flex";
+    strip.innerHTML = `<div class="ls-title">OSCILLATOR | SM · MACRO-WEIGHTED X-TSI REVERSAL &amp; PULLBACK ENGINE</div>
+      <div class="ls-pills">
+        <span class="ls-pill">Bull Qualified: <b class="up">${m.bullQualified}</b> · Abstained: <b>${m.bullAbstained}</b></span>
+        <span class="ls-pill">Bear Qualified: <b class="down">${m.bearQualified}</b> · Abstained: <b>${m.bearAbstained}</b></span>
+        <span class="ls-pill">Top 20 Overlap vs Primary: <b>${m.bullOverlapCount}/20 Bull</b> · <b>${m.bearOverlapCount}/20 Bear</b></span>
+        <span class="ls-pill">Avg Headroom: <b class="up">${m.avgHeadroomBull}pts</b> Bull · <b class="down">${m.avgHeadroomBear}pts</b> Bear · Fresh X-TSI: <b>${m.freshXTsiCount}</b></span>
+      </div>`;
+  } else if (LAYA_MODE && D.laya_meta && strip) {
     const m = D.laya_meta;
+    strip.className = "laya-strip";
     strip.style.display = "flex";
     strip.innerHTML = `<div class="ls-title">LAYA SYSTEM-1 RLCD ENGINE · CALIBRATED DECISION LAYER</div>
       <div class="ls-pills">
@@ -694,11 +743,11 @@ function renderTop20() {
     if (!s) return "";
     const st = (s.read || {}).struct;
     const tvUrl = getTradingViewUrl(s.sym);
-    const ly = LAYA_MODE && s.laya ? s.laya : null;
+    const intel = getIntel(s);
     const smcCell = st
       ? `<span class="tag ${st.dir} ${st.type === "CHoCH" ? "choch" : ""}" style="margin:0">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</span>${s.liq && s.liq.length ? `<span class="t20-liq">${esc(s.liq.join("+"))}</span>` : ""}`
       : `<span class="muted">–</span>`;
-    return `<tr data-t20="${esc(s.sym)}" title="${ly ? esc(ly.reason) : "Click symbol for in-app chart or TV ↗ for TradingView"}">
+    return `<tr data-t20="${esc(s.sym)}" title="${intel ? esc(intel.reason) : "Click symbol for in-app chart or TV ↗ for TradingView"}">
       <td class="l"><span class="t20-rk ${side}">${String(idx + 1).padStart(2, "0")}</span></td>
       <td class="l"><span class="t20-symwrap"><span class="t20-sym">${esc(s.sym)}</span><a class="tv-link" href="${tvUrl}" target="_blank" rel="noopener noreferrer" title="Open NSE:${esc(s.sym)} on TradingView">TV ↗</a></span></td>
       <td class="l t20-sec">${esc(s.sector)}</td>
@@ -706,19 +755,21 @@ function renderTop20() {
       <td class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</td>
       <td class="${s.from_open >= 0 ? "up" : "down"}">${pc(s.from_open)}</td>
       <td class="${s.disp >= 0 ? "up" : "down"}" style="font-weight:700">${s.disp > 0 ? "+" : ""}${Number(s.disp).toFixed(2)}×</td>
-      ${LAYA_MODE ? `<td class="l">${ly ? `<span class="laya-act ${layaActionClass(ly.action)}">${esc(ly.action)}</span>` : "–"}</td>
-        <td>${ly ? `<b class="${ly.followThroughProb >= 65 ? "up" : ""}">${ly.followThroughProb}%</b> <span class="muted">/ ${ly.trapRisk}%</span>` : "–"}</td>
-        <td>${layaVarBadge(ly)}</td>` : `<td class="l">${smcCell}</td>`}
+      ${INTEL_MODE ? `<td class="l">${intel ? `<span class="laya-act ${layaActionClass(intel.action)}">${esc(intel.action)}</span>` : "–"}</td>
+        <td>${intel ? `<b class="${intel.followThroughProb >= 65 ? "up" : ""}">${intel.followThroughProb}%</b> <span class="muted">/ ${intel.trapRisk}%</span>` : "–"}</td>
+        <td>${layaVarBadge(intel)}</td>` : `<td class="l">${smcCell}</td>`}
     </tr>`;
   }).join("");
 
-  const colsHead = LAYA_MODE
-    ? `<tr><th class="l">#</th><th class="l">SYMBOL · TRADINGVIEW</th><th class="l">SECTOR</th><th>LTP</th><th>CHG</th><th>OPEN</th><th>DISP</th><th class="l">LAYA CALL</th><th>FT / TRAP</th><th>VS PRIMARY</th></tr>`
+  const colsHead = INTEL_MODE
+    ? `<tr><th class="l">#</th><th class="l">SYMBOL · TRADINGVIEW</th><th class="l">SECTOR</th><th>LTP</th><th>CHG</th><th>OPEN</th><th>DISP</th><th class="l">${OSC_MODE ? "OSC CALL" : "LAYA CALL"}</th><th>FT / TRAP</th><th>VS PRIMARY</th></tr>`
     : `<tr><th class="l">#</th><th class="l">SYMBOL · TRADINGVIEW</th><th class="l">SECTOR</th><th>LTP</th><th>CHG</th><th>OPEN</th><th>DISP</th><th class="l">SMC / LIQ</th></tr>`;
 
   let diffHtml = "";
-  if (LAYA_MODE && D.laya_meta) {
-    const m = D.laya_meta;
+  const diffMeta = OSC_MODE ? D.osc_meta : LAYA_MODE ? D.laya_meta : null;
+  if (INTEL_MODE && diffMeta) {
+    const m = diffMeta;
+    const engLabel = OSC_MODE ? "Oscillator" : "Laya";
     const addedAll = [
       ...(m.bullAdded || []).map(x => ({...x, side: "bull"})),
       ...(m.bearAdded || []).map(x => ({...x, side: "bear"})),
@@ -727,29 +778,35 @@ function renderTop20() {
       ...(m.bullDropped || []).map(x => ({...x, side: "bull"})),
       ...(m.bearDropped || []).map(x => ({...x, side: "bear"})),
     ];
-    const renderItem = (x, mode) => `<div class="ld-item">
-      <div>
-        <span class="ld-side ${x.side}">${x.side === "bull" ? "BULL" : "BEAR"}</span>
-        <span class="t20-sym" data-open="${esc(x.sym)}" style="cursor:pointer">${esc(x.sym)}</span>
-        <a class="tv-link" style="margin-left:5px" href="${getTradingViewUrl(x.sym)}" target="_blank" rel="noopener noreferrer">TV ↗</a>
-        <span class="laya-act ${layaActionClass(x.action)}" style="margin-left:5px">${esc(x.action)}</span>
-        <div class="ld-rsn">${esc(x.reason)}</div>
-      </div>
-      <div style="text-align:right;white-space:nowrap">
-        <div>${mode === "add" ? `Primary #${x.primaryRank ?? "–"} → <b>Laya #${x.layaRank}</b>` : `Primary <b>#${x.primaryRank}</b> → Laya #${x.layaRank ?? "–"}`}</div>
-        <div class="muted" style="font-size:9.5px">FT ${x.ft}% · Trap ${x.trap}%</div>
-      </div>
-    </div>`;
+    const renderItem = (x, mode) => {
+      const rk = OSC_MODE ? x.oscRank : x.layaRank;
+      const oscBadge = OSC_MODE && x.headroom != null
+        ? `<span class="osc-chip">${esc(xTsiShort(x.xTsiState))} · ${esc(x.macroBias)} · HR ${x.headroom}pts</span>`
+        : "";
+      return `<div class="ld-item">
+        <div>
+          <span class="ld-side ${x.side}">${x.side === "bull" ? "BULL" : "BEAR"}</span>
+          <span class="t20-sym" data-open="${esc(x.sym)}" style="cursor:pointer">${esc(x.sym)}</span>
+          <a class="tv-link" style="margin-left:5px" href="${getTradingViewUrl(x.sym)}" target="_blank" rel="noopener noreferrer">TV ↗</a>
+          <span class="laya-act ${layaActionClass(x.action)}" style="margin-left:5px">${esc(x.action)}</span>${oscBadge}
+          <div class="ld-rsn">${esc(x.reason)}</div>
+        </div>
+        <div style="text-align:right;white-space:nowrap">
+          <div>${mode === "add" ? `Primary #${x.primaryRank ?? "–"} → <b>${engLabel} #${rk}</b>` : `Primary <b>#${x.primaryRank}</b> → ${engLabel} #${rk ?? "–"}`}</div>
+          <div class="muted" style="font-size:9.5px">FT ${x.ft}% · Trap ${x.trap}%</div>
+        </div>
+      </div>`;
+    };
 
-    diffHtml = `<div id="laya-diff">
+    diffHtml = `<div id="laya-diff" class="${OSC_MODE ? "osc-diff" : ""}">
       <div class="ld-head">
-        <b>LAYA INTEL vs. PRIMARY SMART MONEY — LIVE VARIATIONS</b>
+        <b>${OSC_MODE ? "OSCILLATOR | SM vs. PRIMARY SMART MONEY — LIVE VARIATIONS" : "LAYA INTEL vs. PRIMARY SMART MONEY — LIVE VARIATIONS"}</b>
         <span>${addedAll.length} newly promoted into Top 20 · ${droppedAll.length} filtered/abstained from Primary Top 20</span>
       </div>
       <div class="ld-grid">
         <div class="ld-col">
-          <h4>PROMOTED / ADDED INTO TOP 20 BY LAYA (${addedAll.length})</h4>
-          ${addedAll.length ? addedAll.map(x => renderItem(x, "add")).join("") : '<div class="muted">Laya Top 20 matches Primary Smart Money Top 20 right now.</div>'}
+          <h4>PROMOTED / ADDED INTO TOP 20 BY ${OSC_MODE ? "OSCILLATOR" : "LAYA"} (${addedAll.length})</h4>
+          ${addedAll.length ? addedAll.map(x => renderItem(x, "add")).join("") : `<div class="muted">${engLabel} Top 20 matches Primary Smart Money Top 20 right now.</div>`}
         </div>
         <div class="ld-col">
           <h4>FILTERED / ABSTAINED FROM PRIMARY TOP 20 (${droppedAll.length})</h4>
@@ -760,8 +817,8 @@ function renderTop20() {
   }
 
   wrap.innerHTML = `<div class="t20-head">
-      <h2>${LAYA_MODE ? "LAYA INTEL · TOP 20 BULLISH & TOP 20 BEARISH FINALISTS" : "TOP 20 BULLISH & TOP 20 BEARISH ROTATION"}</h2>
-      <span class="t20-sub">${LAYA_MODE ? "Ranked by Laya calibrated composite score (Follow-Through, Trap Risk & 5-pillar alignment) · Click symbol for chart or TV ↗ for TradingView" : "All 40 rotating Smart Money leaders ranked by intraday displacement (Open % ÷ 20-day avg range) · Click symbol for chart or TV ↗ for TradingView"}</span>
+      <h2>${OSC_MODE ? "OSCILLATOR | SM · TOP 20 BULLISH & TOP 20 BEARISH FINALISTS" : LAYA_MODE ? "LAYA INTEL · TOP 20 BULLISH & TOP 20 BEARISH FINALISTS" : "TOP 20 BULLISH & TOP 20 BEARISH ROTATION"}</h2>
+      <span class="t20-sub">${OSC_MODE ? "Ranked by Macro-Weighted X-TSI composite score (1D/1W Macro Trend, 1H X-TSI cross, WaveTrend 7/18 Headroom & Upstox internals) · Click symbol for chart + X-TSI sub-pane or TV ↗ for TradingView" : LAYA_MODE ? "Ranked by Laya calibrated composite score (Follow-Through, Trap Risk & 5-pillar alignment) · Click symbol for chart or TV ↗ for TradingView" : "All 40 rotating Smart Money leaders ranked by intraday displacement (Open % ÷ 20-day avg range) · Click symbol for chart or TV ↗ for TradingView"}</span>
     </div>
     <div class="t20-grid">
       <div class="t20-card bull">
@@ -872,7 +929,7 @@ function sliceSnapshotAt(rawD, atMin) {
     n: v.length,
   })).sort((a, b) => b.pct - a.pct);
 
-  if (!LAYA_MODE) {
+  if (!INTEL_MODE) {
     return {
       ...rawD,
       indices,
@@ -883,11 +940,188 @@ function sliceSnapshotAt(rawD, atMin) {
     };
   }
 
-  // Laya Intel live replay evaluation at minute atMin
   const secPctMap = Object.fromEntries(sectors.map(x => [x.name, x.pct]));
   const niftyPct = indices.NIFTY ? indices.NIFTY.pct : 0;
   const pBullTop20 = new Set(pBull.slice(0, 20).map(s => s.sym));
   const pBearTop20 = new Set(pBear.slice(0, 20).map(s => s.sym));
+
+  if (OSC_MODE) {
+    // Client-side WaveTrend(7,18) helper for sliced intraday 5m bars during replay
+    const calcWtLast = (barsArr) => {
+      if (!barsArr || barsArr.length < 3) return { wt1: 0, wt2: 0 };
+      const ap = barsArr.map(b => (b[1] + b[2] + b[3]) / 3);
+      const ema = (vals, n) => {
+        const k = 2 / (n + 1);
+        const out = [vals[0]];
+        for (let i = 1; i < vals.length; i++) out.push(vals[i] * k + out[i - 1] * (1 - k));
+        return out;
+      };
+      const esa = ema(ap, 7);
+      const absDiff = ap.map((v, i) => Math.abs(v - esa[i]));
+      const d = ema(absDiff, 7);
+      const ci = ap.map((v, i) => (v - esa[i]) / (0.015 * Math.max(d[i], 1e-6)));
+      const wt1 = ema(ci, 18);
+      const n = wt1.length;
+      let sum4 = 0, cnt4 = 0;
+      for (let j = Math.max(0, n - 4); j < n; j++) { sum4 += wt1[j]; cnt4++; }
+      return { wt1: +wt1[n - 1].toFixed(2), wt2: +(sum4 / Math.max(1, cnt4)).toFixed(2) };
+    };
+
+    const sessFrac = Math.max(0.15, Math.min(1, atMin / 375));
+    for (const s of stocks) {
+      const baseOsc = s.osc || {};
+      const isBull = s.from_open > 0;
+      const wt5 = calcWtLast(s.bars);
+      const wt1_5m = wt5.wt1;
+      const wt2_5m = wt5.wt2;
+      // Scale intraday component of 1H WT & TSI smoothly across session progress
+      const htfWt1 = +((baseOsc.htfWt1 ?? 0) * (0.45 + 0.55 * sessFrac) + wt1_5m * 0.25 * (1 - sessFrac)).toFixed(2);
+      const htfTsi = +((baseOsc.htfTsi ?? 0) * (0.45 + 0.55 * sessFrac) + wt1_5m * 0.2 * (1 - sessFrac)).toFixed(2);
+      const htfTsiSig = +(baseOsc.htfTsiSig ?? 0).toFixed(2);
+      const bullHr = +(53 - Math.max(wt1_5m, htfWt1, htfTsi)).toFixed(2);
+      const bearHr = +(Math.min(wt1_5m, htfWt1, htfTsi) - (-53)).toFixed(2);
+      const headroomPts = isBull ? bullHr : bearHr;
+      const noHeadroomHard = isBull
+        ? htfWt1 > 32 || htfTsi > 30 || wt1_5m > 42 || bullHr < 15
+        : htfWt1 < -32 || htfTsi < -30 || wt1_5m < -42 || bearHr < 15;
+
+      const macroBias = baseOsc.macroBias || "NEUTRAL";
+      const macroScore = baseOsc.macroScore ?? 50;
+      const macroAligned = isBull ? macroBias === "BULL" || macroScore >= 55 : macroBias === "BEAR" || macroScore >= 55;
+      const macroAgainst = isBull ? macroBias === "BEAR" && macroScore < 45 : macroBias === "BULL" && macroScore < 45;
+      const dailyWt1 = baseOsc.dailyWt1 ?? 0;
+      const rvol = baseOsc.rvol ?? 1.0;
+
+      const st = (s.read || {}).struct;
+      const structAligned = Boolean(st && ((isBull && st.dir === "bull") || (!isBull && st.dir === "bear")));
+      const structConflict = Boolean(st && ((isBull && st.dir === "bear") || (!isBull && st.dir === "bull")));
+      const secPct = secPctMap[s.sector] || 0;
+      const secAligned = isBull ? secPct > niftyPct - 0.1 : secPct < niftyPct + 0.1;
+
+      const xTsiState = baseOsc.xTsiState || (htfTsi > htfTsiSig ? "BULL_CONT" : "BEAR_CONT");
+      const xTsiFresh = isBull
+        ? xTsiState === "BULL_CROSS" || xTsiState === "BULL_FRESH"
+        : xTsiState === "BEAR_CROSS" || xTsiState === "BEAR_FRESH";
+      const xTsiCont = isBull ? xTsiState === "BULL_CONT" : xTsiState === "BEAR_CONT";
+      const xTsiAgainst = isBull
+        ? xTsiState === "BEAR_CROSS" || xTsiState === "BEAR_FRESH"
+        : xTsiState === "BULL_CROSS" || xTsiState === "BULL_FRESH";
+
+      const validMacroRev = macroAgainst && xTsiFresh && (isBull ? dailyWt1 <= -35 : dailyWt1 >= 35) && structAligned && rvol >= 1.5 && !noHeadroomHard;
+      const counterMacroRejected = macroAgainst && !validMacroRev;
+      const vwapChasing = Math.abs(baseOsc.vwapDistAtr ?? 0) > 2.0 && ((isBull && (baseOsc.vwapDistAtr ?? 0) > 2.0) || (!isBull && (baseOsc.vwapDistAtr ?? 0) < -2.0));
+
+      const pillars = ((macroAligned || validMacroRev) ? 1 : 0)
+        + ((xTsiFresh || xTsiCont) ? 1 : 0)
+        + (!noHeadroomHard && !vwapChasing && headroomPts >= 22 ? 1 : 0)
+        + (rvol >= 1.2 ? 1 : 0)
+        + (structAligned && !structConflict ? 1 : 0);
+
+      const ftLogit = -0.45 + ((macroScore - 50) / 50) * 1.15
+        + (xTsiFresh ? 1.05 : xTsiCont ? 0.45 : xTsiAgainst ? -1.1 : -0.35)
+        + (headroomPts >= 35 ? 0.7 : headroomPts >= 25 ? 0.35 : headroomPts < 15 ? -1.3 : -0.35)
+        + (rvol >= 1.4 ? 0.45 : 0) + (structAligned ? 0.4 : structConflict ? -0.7 : 0)
+        + (secAligned ? 0.3 : -0.2) - (noHeadroomHard ? 1.45 : 0) - (counterMacroRejected ? 1.15 : 0);
+      const trLogit = -0.6 + (noHeadroomHard ? 1.85 : headroomPts < 22 ? 0.65 : -0.45)
+        + (counterMacroRejected ? 1.45 : -0.3) + (xTsiAgainst ? 1.05 : xTsiFresh ? -0.55 : 0)
+        + (structConflict ? 0.9 : -0.25) + (vwapChasing ? 1.0 : -0.15);
+
+      const ft = Math.round(sigT(ftLogit, 0.92) * 100);
+      const rawTr = Math.round(sigT(trLogit, 0.92) * 100);
+      const tr = noHeadroomHard ? Math.max(62, rawTr) : rawTr;
+      const abstained = noHeadroomHard || counterMacroRejected || xTsiAgainst || tr >= 58 || ft < 50 || pillars <= 1;
+      const action = abstained ? "ABSTAIN" : isBull ? (ft >= 72 && tr <= 34 ? "STRONG LONG" : "LONG") : (ft >= 72 && tr <= 34 ? "STRONG SHORT" : "SHORT");
+      const regime = abstained ? "No Headroom / Abstain" : validMacroRev ? "Macro Reversal" : (macroAligned && headroomPts >= 28) ? "Macro Pullback" : "X-TSI Continuation";
+      const xSc = xTsiFresh ? 92 : xTsiCont ? 64 : 30;
+      const hrSc = Math.max(0, Math.min(100, (headroomPts / 55) * 100));
+      const oscScore = abstained ? +(ft * 0.22).toFixed(2) : +Math.min(99.5, Math.max(5, macroScore * 0.38 + xSc * 0.24 + hrSc * 0.18 + ft * 0.20)).toFixed(2);
+      const rsn = abstained
+        ? `Abstain @ ${hm(atMin)}: ${noHeadroomHard ? `no headroom (${headroomPts}pts)` : counterMacroRejected ? `counter-macro (${macroBias})` : xTsiAgainst ? "HTF1 X-TSI opposes" : "weak confluence"}`
+        : `${regime} @ ${hm(atMin)}: ${xTsiShort(xTsiState)} · Macro ${macroBias} (${macroScore}%) · ${headroomPts}pts runway`;
+
+      s.osc = {
+        ...baseOsc,
+        action,
+        direction: abstained ? "NEUTRAL" : isBull ? "BULL" : "BEAR",
+        regime,
+        conviction: ft >= 76 && tr <= 28 && pillars >= 4 ? "Institutional" : ft >= 66 ? "High" : ft >= 56 ? "Moderate" : "Low",
+        followThroughProb: ft,
+        trapRisk: tr,
+        abstained,
+        oscScore,
+        pillarsAligned: pillars,
+        reason: rsn,
+        primaryRank: s.rank,
+        primarySide: s.side,
+        oscRank: null,
+        rankDelta: null,
+        variation: abstained ? "ABSTAINED" : "HELD",
+        xTsiState,
+        headroomPts,
+        macroBias,
+        macroScore,
+        htfWt1,
+        htfTsi,
+        htfTsiSig,
+        wt1_5m,
+        wt2_5m,
+      };
+    }
+
+    const oBullQ = stocks.filter(s => s.from_open > 0 && !s.osc.abstained).sort((a, b) => b.osc.oscScore - a.osc.oscScore);
+    const oBullA = stocks.filter(s => s.from_open > 0 && s.osc.abstained).sort((a, b) => b.osc.followThroughProb - a.osc.followThroughProb);
+    const oBearQ = stocks.filter(s => s.from_open <= 0 && !s.osc.abstained).sort((a, b) => b.osc.oscScore - a.osc.oscScore);
+    const oBearA = stocks.filter(s => s.from_open <= 0 && s.osc.abstained).sort((a, b) => b.osc.followThroughProb - a.osc.followThroughProb);
+    const oBull = [...oBullQ, ...oBullA];
+    const oBear = [...oBearQ, ...oBearA];
+
+    const assignOsc = (arr, side, pTop20) => arr.forEach((s, i) => {
+      const rk = i + 1, pr = s.osc.primaryRank ?? rk;
+      s.side = side; s.rank = rk; s.osc.oscRank = rk; s.osc.rankDelta = pr - rk;
+      s.osc.variation = s.osc.abstained ? "ABSTAINED" : rk <= 20 && !pTop20.has(s.sym) ? "ADDED" : pr - rk >= 3 ? "PROMOTED" : rk - pr >= 3 ? "DEMOTED" : "HELD";
+    });
+    assignOsc(oBull, "bull", pBullTop20);
+    assignOsc(oBear, "bear", pBearTop20);
+
+    const oBullSet = new Set(oBull.slice(0, 20).map(s => s.sym));
+    const oBearSet = new Set(oBear.slice(0, 20).map(s => s.sym));
+    const bullAdded = oBull.slice(0, 20).filter(s => !pBullTop20.has(s.sym));
+    const bullDropped = stocks.filter(s => pBullTop20.has(s.sym) && !oBullSet.has(s.sym)).sort((a, b) => (a.osc.primaryRank ?? 99) - (b.osc.primaryRank ?? 99));
+    const bearAdded = oBear.slice(0, 20).filter(s => !pBearTop20.has(s.sym));
+    const bearDropped = stocks.filter(s => pBearTop20.has(s.sym) && !oBearSet.has(s.sym)).sort((a, b) => (a.osc.primaryRank ?? 99) - (b.osc.primaryRank ?? 99));
+    const mapDiff = s => ({ sym: s.sym, oscRank: s.rank, primaryRank: s.osc.primaryRank, action: s.osc.action, ft: s.osc.followThroughProb, trap: s.osc.trapRisk, abstained: s.osc.abstained, headroom: s.osc.headroomPts, macroBias: s.osc.macroBias, xTsiState: s.osc.xTsiState, reason: s.osc.reason });
+    const avgHrB = oBullQ.length ? +(oBullQ.slice(0, 20).reduce((a, s) => a + s.osc.headroomPts, 0) / Math.min(20, oBullQ.length)).toFixed(1) : 0;
+    const avgHrR = oBearQ.length ? +(oBearQ.slice(0, 20).reduce((a, s) => a + s.osc.headroomPts, 0) / Math.min(20, oBearQ.length)).toFixed(1) : 0;
+    const freshCnt = stocks.filter(s => !s.osc.abstained && (s.osc.xTsiState === "BULL_CROSS" || s.osc.xTsiState === "BULL_FRESH" || s.osc.xTsiState === "BEAR_CROSS" || s.osc.xTsiState === "BEAR_FRESH")).length;
+
+    return {
+      ...rawD,
+      engine: "oscillator",
+      indices,
+      stocks,
+      bull: oBull.map(s => s.sym),
+      bear: oBear.map(s => s.sym),
+      sectors,
+      osc_meta: {
+        model: `Macro-Weighted X-TSI (Replay @ ${hm(atMin)})`,
+        bullQualified: oBullQ.length,
+        bullAbstained: oBullA.length,
+        bearQualified: oBearQ.length,
+        bearAbstained: oBearA.length,
+        bullOverlapCount: 20 - bullAdded.length,
+        bearOverlapCount: 20 - bearAdded.length,
+        avgHeadroomBull: avgHrB,
+        avgHeadroomBear: avgHrR,
+        freshXTsiCount: freshCnt,
+        bullAdded: bullAdded.map(mapDiff),
+        bullDropped: bullDropped.map(mapDiff),
+        bearAdded: bearAdded.map(mapDiff),
+        bearDropped: bearDropped.map(mapDiff),
+      },
+    };
+  }
+
+  // Laya Intel live replay evaluation at minute atMin
 
   for (const s of stocks) {
     const isBull = s.from_open > 0;
@@ -1098,16 +1332,20 @@ async function selectDay(dateKey) {
   }
   $("live").innerHTML = `LOADING ${esc(SEL_DATE)}…`;
   try {
-    // 1. Prefer immutable Firestore-locked archive when user is authenticated
+    // 1. Prefer immutable Firestore-locked archive when user is authenticated (Primary & Laya)
     let nd = null;
-    if (window.FB_ARCHIVE?.getUser()) {
+    if (!OSC_MODE && window.FB_ARCHIVE?.getUser()) {
       nd = await window.FB_ARCHIVE.getLockedArchiveSnapshot(SEL_DATE, LAYA_MODE);
     }
     // 2. Otherwise fetch server archive and lock it into Firestore if authenticated
     if (!nd) {
-      const ep = LAYA_MODE ? `/api/laya/sm/history?date=${encodeURIComponent(SEL_DATE)}` : `/api/sm/history?date=${encodeURIComponent(SEL_DATE)}`;
+      const ep = OSC_MODE
+        ? `/api/oscillator/sm/history?date=${encodeURIComponent(SEL_DATE)}`
+        : LAYA_MODE
+          ? `/api/laya/sm/history?date=${encodeURIComponent(SEL_DATE)}`
+          : `/api/sm/history?date=${encodeURIComponent(SEL_DATE)}`;
       nd = await (await fetch(ep)).json();
-      if (nd?.archivePayload && window.FB_ARCHIVE?.getUser()) {
+      if (!OSC_MODE && nd?.archivePayload && window.FB_ARCHIVE?.getUser()) {
         window.FB_ARCHIVE.lockArchiveInFirestore(nd.archivePayload).then(() => updateHistoryBadge()).catch(() => {});
       }
     }
@@ -1152,7 +1390,7 @@ async function load() {
   if (SEL_DATE !== "today") return;
   try {
     const full = Date.now() - LAST_FULL > 30000;
-    const ep = LAYA_MODE ? "/api/laya/sm/live" : "/api/sm/live";
+    const ep = OSC_MODE ? "/api/oscillator/sm/live" : LAYA_MODE ? "/api/laya/sm/live" : "/api/sm/live";
     const nd = await (await fetch(full ? ep : ep + "?paths=0")).json();
     if (!nd.stocks || !nd.stocks.length) { $("live").innerHTML = "loading the tape (about a minute)…"; return; }
     if (full) { LAST_FULL = Date.now(); PATHS = Object.fromEntries(nd.stocks.map(s => [s.sym, s.path])); }
@@ -1245,7 +1483,7 @@ window.addEventListener("rt", e => {
   if (MSYM && ch[MSYM] && $("modal").style.display === "flex") candleTick(ch[MSYM].ltp, Date.now() / 1000, ch[MSYM].prev);
 });
 function relist() {
-  if (!LAYA_MODE) {
+  if (!INTEL_MODE) {
     const bull = D.stocks.filter(s => s.from_open > 0).sort((a, b) => b.disp - a.disp), bear = D.stocks.filter(s => s.from_open <= 0).sort((a, b) => a.disp - b.disp);
     bull.forEach((s, i) => { s.side = "bull"; s.rank = i + 1; }); bear.forEach((s, i) => { s.side = "bear"; s.rank = i + 1; });
     D.bull = bull.map(s => s.sym); D.bear = bear.map(s => s.sym);
@@ -1277,19 +1515,105 @@ new ResizeObserver(() => render()).observe($("stage"));
 load();     // the page's #hash belongs to the Sector Map below
 setInterval(load, 4000);
 
-// ---------- pop-up chart with the smart-money layers, live last candle ----------
+// ---------- pop-up chart with the smart-money layers, synced 2x TSI WaveTrend sub-pane, live last candle ----------
 let MC, MS, MV, MD = null, MTF = "5m", MSYM = null, MQ = null;
-const LAY = {ob: true, fvg: true, structure: true, liquidity: true, vwap: true};
-function openChart(sym) { MSYM = sym; MTF = isIdx(sym) ? "5m" : "1d"; $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); }
+let MOC = null, MOS_WT1 = null, MOS_WT2 = null, MOS_TSI = null, MOS_SIG = null, MOS_SYNC = false;
+const LAY = {ob: true, fvg: true, structure: true, liquidity: true, vwap: true, osc: OSC_MODE};
+function openChart(sym) { MSYM = sym; MTF = (OSC_MODE || isIdx(sym)) ? "5m" : "1d"; $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); }
 function closeChart() { $("modal").style.display = "none"; clearInterval(MQ); render(); }
 $("mx").onclick = closeChart; $("modal").onclick = e => { if (e.target.id === "modal") closeChart(); };
 addEventListener("keydown", e => { if (e.key === "Escape") closeChart(); });
 function bar() {
   $("mtfs").innerHTML = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["60m", "1H"], ["1d", "D"]].map(([k, l]) => `<button data-tf="${k}" class="${k === MTF ? "on" : ""}">${l}</button>`).join(" ");
-  $("mlay").innerHTML = [["ob", "Order block"], ["fvg", "Fair value gaps"], ["structure", "Structure"], ["liquidity", "Liquidity"], ["vwap", "VWAP"], ["trades", "Trades"]].map(([k, l]) => `<button data-l="${k}" class="${LAY[k] ? "on" : ""}">${l}</button>`).join(" ");
+  $("mlay").innerHTML = [["ob", "Order block"], ["fvg", "Fair value gaps"], ["structure", "Structure"], ["liquidity", "Liquidity"], ["vwap", "VWAP"], ["osc", "X-TSI Osc"], ["trades", "Trades"]].map(([k, l]) => `<button data-l="${k}" class="${LAY[k] ? "on" : ""}">${l}</button>`).join(" ");
 }
 $("mtfs").onclick = e => { if (e.target.dataset.tf) { MTF = e.target.dataset.tf; loadChart(); } };
-$("mlay").onclick = e => { const k = e.target.dataset.l; if (k) { LAY[k] = !LAY[k]; bar(); layers(); if (k === "trades") tload(); } };
+$("mlay").onclick = e => {
+  const k = e.target.dataset.l;
+  if (!k) return;
+  LAY[k] = !LAY[k];
+  bar();
+  if (k === "osc") {
+    if (LAY.osc && (!MD || !MD.osc)) { loadChart(); return; }
+    renderOscPane(MD ? MD.osc : null);
+    return;
+  }
+  layers();
+  if (k === "trades") tload();
+};
+function renderOscPane(oscData) {
+  const wrap = $("moscw"), hd = $("mosc-hd"), el = $("mosc");
+  if (!wrap || !el) return;
+  if (!LAY.osc || !oscData || !oscData.wt1 || !oscData.wt1.length) {
+    wrap.style.display = "none";
+    return;
+  }
+  wrap.style.display = "block";
+  if (!MOC) {
+    MOC = LightweightCharts.createChart(el, {
+      layout: {background: {color: "#fafbfc"}, textColor: "#6b7385", fontFamily: "JetBrains Mono", fontSize: 10},
+      grid: {vertLines: {color: "#eef1f5"}, horzLines: {color: "#eef1f5"}},
+      timeScale: {timeVisible: true, borderColor: "#d9dee6", rightOffset: 6},
+      rightPriceScale: {borderColor: "#d9dee6", scaleMargins: {top: 0.08, bottom: 0.08}},
+      crosshair: {mode: 0},
+      localization: {timeFormatter: t => new Date(t * 1000).toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"})},
+    });
+    MOS_WT1 = MOC.addLineSeries({color: "#0f766e", lineWidth: 1.8, priceLineVisible: false, lastValueVisible: true, title: "WT1"});
+    MOS_WT2 = MOC.addLineSeries({color: "#64748b", lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false});
+    MOS_TSI = MOC.addLineSeries({color: "#c2410c", lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: "HTF TSI"});
+    MOS_SIG = MOC.addLineSeries({color: "#2563eb", lineWidth: 1.2, lineStyle: 2, priceLineVisible: false, lastValueVisible: false});
+    // Reference headroom & exhaustion bands (±60, ±53, 0)
+    [
+      [60, "#dc2626", 1, 2, "+60 OB1"],
+      [53, "#ea580c", 1, 2, "+53 OB2"],
+      [0, "#94a3b8", 1, 1, "0"],
+      [-53, "#0d9488", 1, 2, "-53 OS2"],
+      [-60, "#16a34a", 1, 2, "-60 OS1"],
+    ].forEach(([price, color, lineWidth, lineStyle, title]) => {
+      MOS_WT1.createPriceLine({price, color, lineWidth, lineStyle, axisLabelVisible: true, title});
+    });
+    new ResizeObserver(() => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) MOC.applyOptions({width: el.clientWidth, height: el.clientHeight});
+    }).observe(el);
+    MOC.timeScale().subscribeVisibleLogicalRangeChange(rng => {
+      if (MOS_SYNC || !MC || !rng) return;
+      MOS_SYNC = true;
+      try { MC.timeScale().setVisibleLogicalRange(rng); } catch {}
+      MOS_SYNC = false;
+    });
+  }
+  MOS_WT1.setData(oscData.wt1);
+  MOS_WT2.setData(oscData.wt2 || []);
+  MOS_TSI.setData(oscData.htfTsi || []);
+  MOS_SIG.setData(oscData.htfTsiSig || []);
+  // Strictly X TSI cross markers ONLY (no legacy signals)
+  const marks = (oscData.xTsiMarkers || []).map(m => ({
+    time: m.time,
+    position: m.dir === "bull" ? "belowBar" : "aboveBar",
+    color: m.dir === "bull" ? "#16a34a" : "#dc2626",
+    shape: m.dir === "bull" ? "arrowUp" : "arrowDown",
+    text: m.text || (m.dir === "bull" ? "X TSI ↑" : "X TSI ↓"),
+  }));
+  MOS_TSI.setMarkers(marks);
+  if (el.clientWidth > 0 && el.clientHeight > 0) MOC.applyOptions({width: el.clientWidth, height: el.clientHeight});
+  if (MC) {
+    const curRng = MC.timeScale().getVisibleLogicalRange();
+    if (curRng) {
+      MOS_SYNC = true;
+      try { MOC.timeScale().setVisibleLogicalRange(curRng); } catch {}
+      MOS_SYNC = false;
+    }
+  }
+  const sm = oscData.summary || {};
+  if (hd) {
+    hd.innerHTML = `<b style="color:#0f766e">2× TSI WAVETREND</b>
+      <span>CTF ${esc(oscData.ctf)} → HTF1 ${esc(oscData.htf1)} → Macro ${esc(oscData.hhtf)}</span>
+      <span><b style="color:#0f766e">WT1</b> ${sm.wt1 ?? "–"} / <span style="color:#64748b">WT2 ${sm.wt2 ?? "–"}</span></span>
+      <span><b style="color:#c2410c">${esc(oscData.htf1)} TSI</b> ${sm.htfTsi ?? "–"} / <span style="color:#2563eb">Sig ${sm.htfTsiSig ?? "–"}</span></span>
+      <span>Headroom: <b class="up">${sm.headroomBull ?? "–"}</b> Bull · <b class="down">${sm.headroomBear ?? "–"}</b> Bear</span>
+      <span class="osc-chip">${esc(xTsiShort(sm.xTsiState))}</span>`;
+  }
+}
 async function loadChart() {
   bar();
   const s = BY[MSYM], ix = D && D.indices[MSYM];
@@ -1297,7 +1621,8 @@ async function loadChart() {
   $("msub").textContent = s ? `${s.sector} · ${s.side === "bull" ? "BULLISH" : "BEARISH"} #${s.rank} OF ${s.side === "bull" ? D.bull.length : D.bear.length}` : ix ? "INDEX" : "";
   $("mbox").style.borderLeftColor = (s ? s.pct : ix ? ix.pct : 0) >= 0 ? "var(--up)" : "var(--down)";
   $("mlv").innerHTML = '<div class="muted">Loading…</div>';
-  const d = await (await fetch(`/api/sm/chart?sym=${encodeURIComponent(MSYM)}&tf=${MTF}`)).json();
+  const oscParam = (OSC_MODE || LAY.osc) ? "&osc=1" : "";
+  const d = await (await fetch(`/api/sm/chart?sym=${encodeURIComponent(MSYM)}&tf=${MTF}${oscParam}`)).json();
   if (d.error) { $("mlv").innerHTML = `<div class="down">${esc(d.error)}</div>`; return; }
   MD = d;
   if (!MC) {
@@ -1308,12 +1633,19 @@ async function loadChart() {
     MS = MC.addCandlestickSeries({upColor: "#2f9e5f", downColor: "#d6455d", borderVisible: false, wickUpColor: "#2f9e5f", wickDownColor: "#d6455d"});
     MV = MC.addLineSeries({color: "#3b5bdb", lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false});
     new ResizeObserver(() => MC.applyOptions({width: $("mc").clientWidth, height: $("mc").clientHeight})).observe($("mc"));
+    MC.timeScale().subscribeVisibleLogicalRangeChange(rng => {
+      if (MOS_SYNC || !MOC || !rng || !LAY.osc) return;
+      MOS_SYNC = true;
+      try { MOC.timeScale().setVisibleLogicalRange(rng); } catch {}
+      MOS_SYNC = false;
+    });
     requestAnimationFrame(over);
   }
   TR = null; SMK = []; MS.setMarkers([]);
   MS.setData(d.candles.map(({volume, ...c}) => c));
   MS.priceScale().applyOptions({autoScale: true}); MC.priceScale("right").applyOptions({autoScale: true});
   const n = d.candles.length; MC.timeScale().setVisibleLogicalRange({from: Math.max(0, n - ({"1m": 220, "5m": 150, "15m": 130, "60m": 120, "1d": 200}[MTF])), to: n + 6});
+  renderOscPane(d.osc);
   price(d.ltp, d.prev); layers(); levels(); tload(); rload();
 }
 function price(ltp, prev) { if (ltp == null) return; const p = prev ? (ltp / prev - 1) * 100 : null; $("mprice").innerHTML = `₹${Number(ltp).toLocaleString("en-IN", {minimumFractionDigits: 2})} · <span class="${p >= 0 ? "up" : "down"}">${pc(p)}</span>`; }
@@ -1361,7 +1693,14 @@ function levels() {
   const r = MD.read; if (!r) { $("mlv").innerHTML = '<div class="muted">Not enough bars for a read.</div>'; $("mev").innerHTML = ""; return; }
   const st = r.structure.last, lq = r.liquidity || {};
   const z = zs => zs.length ? zs.map(q => `<div>${q.dir > 0 ? "Bull" : "Bear"} ${q.lo}–${q.hi} <span class="muted">· ${q.tested != null ? (q.tested ? "tested" : "price hasn't come back yet") : q.status} · ${Math.abs(q.dist_pct)}% ${q.dist_pct < 0 ? "below" : q.dist_pct > 0 ? "above" : "at price"}</span></div>`).join("") : '<div class="muted">none open</div>';
-  $("mlv").innerHTML = `<h4>STRUCTURE</h4>${st ? `<div class="${st.dir === "bull" ? "up" : "down"}"><b>${st.type} ${st.dir === "bull" ? "up" : "down"} · ${st.time}</b></div><div class="muted">Closed ${st.dir === "bull" ? "above" : "below"} the ${st.level} swing ${st.dir === "bull" ? "high" : "low"} · ${r.structure.breaks_today} break${r.structure.breaks_today === 1 ? "" : "s"} today</div>` : '<div class="muted">no break yet</div>'}
+  const oscObj = OSC_MODE && BY[MSYM] && BY[MSYM].osc ? BY[MSYM].osc : null;
+  const oscBlock = oscObj ? `<h4>OSCILLATOR · X-TSI</h4>
+    <div><span class="laya-act ${layaActionClass(oscObj.action)}">${esc(oscObj.action)}</span> <span class="muted">· ${esc(oscObj.regime)}</span></div>
+    <div>Macro: <b>${esc(oscObj.macroBias)} (${oscObj.macroScore}%)</b> · 1D WT ${oscObj.dailyWt1}</div>
+    <div>1H X-TSI: <b>${esc(xTsiShort(oscObj.xTsiState))}</b> · 1H WT ${oscObj.htfWt1} · TSI ${oscObj.htfTsi}</div>
+    <div>Headroom: <b>${oscObj.headroomPts} pts</b> · RVOL ${oscObj.rvol}× · VWAP ${oscObj.vwapDistAtr > 0 ? "+" : ""}${oscObj.vwapDistAtr} ATR</div>
+    <div class="muted">${esc(oscObj.buildup || "Neutral")}${oscObj.depthImbalance != null ? ` · Depth ${oscObj.depthImbalance > 0 ? "+" : ""}${oscObj.depthImbalance}%` : ""}</div>` : "";
+  $("mlv").innerHTML = `${oscBlock}<h4>STRUCTURE</h4>${st ? `<div class="${st.dir === "bull" ? "up" : "down"}"><b>${st.type} ${st.dir === "bull" ? "up" : "down"} · ${st.time}</b></div><div class="muted">Closed ${st.dir === "bull" ? "above" : "below"} the ${st.level} swing ${st.dir === "bull" ? "high" : "low"} · ${r.structure.breaks_today} break${r.structure.breaks_today === 1 ? "" : "s"} today</div>` : '<div class="muted">no break yet</div>'}
     <h4>ZONES · ORDER BLOCKS</h4>${z(r.order_blocks)}<h4>ZONES · FAIR VALUE GAPS</h4>${z(r.fvgs)}
     <h4>LIQUIDITY</h4>${lq.pdh != null ? `<div>PDH ${lq.pdh} · PDL ${lq.pdl}</div>` : ""}<div class="muted">${lq.swept && lq.swept.length ? "Swept today: " + lq.swept.join(", ") : "Not swept today"}</div>${lq.or_hi != null ? `<div>Opening range ${lq.or_lo}–${lq.or_hi}</div>` : ""}
     <h4>ORDER FLOW</h4>${r.buyers_pct != null ? `<div>Buyers ${r.buyers_pct}% <span class="muted">(volume on up candles today)</span></div>` : '<div class="muted">no volume for an index</div>'}${r.vwap ? `<div>VWAP ${r.vwap} · price ${r.price > r.vwap ? "above" : "below"}</div>` : ""}`;
